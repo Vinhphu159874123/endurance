@@ -1,0 +1,52 @@
+# Margin · IELTS practice
+
+Margin is a local-first Academic Reading and Listening workspace. Try the original full Reading test or short narrated Listening exercise, review mistakes, and track accuracy by question type.
+
+## Start locally
+
+Use Node.js 24 and run:
+
+```sh
+npm ci
+npm run dev
+```
+
+Guest progress and imported material are saved in this browser’s IndexedDB. `npm run build` builds the installable PWA. To check offline behaviour, use `npm run preview`, load the app once, and wait for service worker installation before going offline.
+
+## Enable per-user accounts
+
+1. Create or select a Supabase project. Run [the migration](supabase/migrations/20270101000000_study.sql) once in its SQL Editor or apply it through the Supabase CLI.
+2. Copy `.env.example` to `.env.local`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from the project’s Connect dialog. Restart Vite.
+3. In Supabase Auth, enable email and password sign-in. Set the production Site URL and allow the exact local and production app URLs as redirect URLs, including the GitHub Pages project path and trailing slash when applicable. Configure email delivery if using confirmation emails.
+4. Create a separate account for each learner. Signed-in snapshots sync per attempt or vocabulary entry. If the same record is edited on two devices, the newer revision wins. Guest and signed-in workspaces have separate progress.
+
+Row-level security restricts progress and the private Storage bucket to each account. The browser uses the publishable key. For an authorized personal copy across devices, choose **Keep a private cloud copy** on import, then use the same test ID in **Restore a private test** on the second device. Imported media is cached on each device as it is opened.
+
+## Add authorized test material
+
+The library records Cambridge IELTS Academic volumes 12–21. Use your own authorized files. Keep PDFs, answer keys, extracted text, and audio under the ignored `private/` directory. Include only material you have permission to share in any deployment.
+
+```sh
+npm run extract -- private/reading.pdf
+npm run extract -- private/reading.docx private/reading-from-docx.txt
+```
+
+The PDF extractor preserves page boundaries and flags pages with no embedded text. Run OCR on your private scan first if needed, then check the extracted text against the source. Tables, diagrams, and multi-column passages need a layout check. The DOCX extractor produces raw text.
+
+1. In **Test library → Import test**, download the example JSON as a template. The schema lives in [src/model.ts](src/model.ts).
+2. Structure the extracted material into the fields in the template. Supply the real question numbers, group instructions, answer keys, accepted variants, and attribution. Choose exact filenames for audio and image references. Add transcript time ranges or evidence when available.
+3. Select the JSON and its referenced media in **Import test**. A full test must contain 40 questions in three Reading passages or four Listening parts. A Listening test uses one continuous recording, including any preparation intervals, with `minutes` covering the full session and answer-checking time.
+
+## Share the app
+
+For **GitHub Pages**, create a repository with this project as its root and choose **GitHub Actions** as the Pages source. Add the two Supabase values as repository Actions variables before the [deploy workflow](.github/workflows/pages.yml) runs.
+
+For **Vercel**, import the repository and choose Vite. Set the same two environment variables in the project and deploy. The app uses hash routing, so direct links work on static hosting.
+
+Share the hosted app URL with your friend. Each person can sign in and import the material they are authorized to use.
+
+## Sources
+
+- [Cambridge English IELTS preparation](https://www.cambridgeenglish.org/exams-and-tests/ielts/preparation/)
+- [Edition list supplied for the catalog](https://onthiielts.com.vn/tron-bo-cambridge-practice-tests-for-ielts/)
+- [IELTS band scoring guidance](https://ielts.org/take-a-test/your-results/ielts-scoring-in-detail)

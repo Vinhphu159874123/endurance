@@ -1,0 +1,180 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Session } from '@supabase/supabase-js'
+import { BookA, BookOpen, ChartNoAxesCombined, CircleUserRound, ClipboardCheck, FlaskConical, LayoutDashboard, LibraryBig, LogOut, Settings2 } from 'lucide-react'
+import '@fontsource-variable/atkinson-hyperlegible-next'
+import '@fontsource-variable/source-serif-4'
+import './styles.css'
+import { Dashboard } from './dashboard'
+import type { PracticeTest } from './model'
+import { Library, SessionPlan, type Plan } from './library'
+import { Result, ReviewCenter, VocabularyBank } from './review'
+import { Workspace } from './workspace'
+import { queueSync, supabase, switchOwner, updatePrefs, useStudy } from './persistence'
+import { Button, Modal, Notice, PageHeading } from './ui'
+
+const navigation = [
+  { id: 'dashboard', title: 'Dashboard', icon: LayoutDashboard },
+  { id: 'library', title: 'Test library', icon: LibraryBig },
+  { id: 'exam', title: 'Exam mode', icon: ClipboardCheck },
+  { id: 'learning', title: 'Learning mode', icon: FlaskConical },
+  { id: 'review', title: 'Review center', icon: BookOpen },
+  { id: 'vocabulary', title: 'Vocabulary bank', icon: BookA },
+  { id: 'analytics', title: 'Performance', icon: ChartNoAxesCombined },
+  { id: 'settings', title: 'Settings', icon: Settings2 },
+] as const
+const routeFromHash = () => location.hash.slice(1).split('/').filter(Boolean)
+const logo = new URL('margin.svg', new URL(import.meta.env.BASE_URL, location.href)).href
+
+function App() {
+  const { owner, ready, prefs, status, tests, attempts } = useStudy()
+  const [route, setRoute] = useState(routeFromHash)
+  const [plan, setPlan] = useState<Plan>()
+  const [account, setAccount] = useState(false)
+  const [session, setSession] = useState<Session | null>(null)
+  const [storageError, setStorageError] = useState('')
+  const [page = 'dashboard', id] = route
+
+  useEffect(() => {
+    const routeChanged = () => { setRoute(routeFromHash()); window.scrollTo(0, 0) }
+    const sync = () => queueSync(0)
+    window.addEventListener('hashchange', routeChanged)
+    window.addEventListener('online', sync)
+    window.addEventListener('focus', sync)
+    const load = (owner: string) => void switchOwner(owner).catch(() => setStorageError('Could not open local storage. Check your browser’s site storage settings and reload.'))
+    if (!supabase) load('guest')
+    const sub = supabase?.auth.onAuthStateChange((_, updated) => {
+      setSession(updated)
+      setTimeout(() => load(updated?.user.id ?? 'guest'), 0)
+    })
+    return () => {
+      sub?.data.subscription.unsubscribe()
+      window.removeEventListener('hashchange', routeChanged)
+      window.removeEventListener('online', sync)
+      window.removeEventListener('focus', sync)
+    }
+  }, [])
+
+  useEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: dark)')
+    const setTheme = () => { document.documentElement.dataset.theme = prefs.theme === 'system' ? media.matches ? 'dark' : 'light' : prefs.theme }
+    setTheme()
+    media.addEventListener('change', setTheme)
+    return () => media.removeEventListener('change', setTheme)
+  }, [prefs.theme])
+
+  const attempt = attempts.find(a => a.id === id)
+  const test = tests.find(t => t.id === attempt?.testId)
+  const active = attempt && test && ((page === 'attempt' && !attempt.submitted) || (page === 'blind' && attempt.blind && !attempt.blind.submitted && !attempt.revealed))
+  const start = (test: PracticeTest, mode: AttemptMode, type?: Plan['type']) => setPlan({ test, mode, type })
+  return <>
+    <a className="skip-link" href="#main-content" onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus() }}>Skip to content</a>
+    {!active && <aside className="app-nav">
+      <a href="#dashboard" className="brand"><img src={logo} width="40" height="40" alt="" /><span><strong>Margin</strong><small>IELTS practice</small></span></a>
+      <nav aria-label="Main navigation">
+        {navigation.map(({ id, title, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={id === page || (id === 'review' && page === 'result') ? 'page' : undefined}><Icon size={18} strokeWidth={1.8} /><span>{title}</span></a>)}
+      </nav>
+      <div className="profile">
+        <button type="button" onClick={() => setAccount(true)}>
+          <CircleUserRound size={21} strokeWidth={1.6} />
+          <span><strong>{session?.user.email ?? 'Guest workspace'}</strong><small>{session ? status || 'Signed in' : supabase ? 'Sign in to sync' : 'Saved on this device'}</small></span>
+        </button>
+      </div>
+    </aside>}
+    <main id="main-content" tabIndex={-1} className={active ? 'focused-main' : 'app-main'}>
+      {storageError ? <Notice>{storageError}</Notice> : !ready ? <p className="loading" role="status">Opening your workspace…</p>
+        : active && test ? <Workspace key={`${owner}/${page}/${attempt.id}`} test={test} attempt={attempt} blind={page === 'blind'} />
+          : page === 'dashboard' ? <Dashboard onStart={start} />
+            : page === 'analytics' ? <Dashboard key="analytics" onStart={start} verbose />
+              : page === 'library' || page === 'exam' || page === 'learning' ? <Library key={page} mode={page === 'exam' ? 'Exam' : page === 'learning' ? 'Learning' : undefined} onPlan={setPlan} />
+                : page === 'review' ? <ReviewCenter onPlan={setPlan} />
+                  : page === 'vocabulary' ? <VocabularyBank />
+                    : page === 'settings' ? <Settings session={session} onAccount={() => setAccount(true)} />
+                      : attempt && test && attempt.submitted ? <Result test={test} attempt={attempt} onPlan={setPlan} />
+                        : <><PageHeading title="Session unavailable" subtitle="Open the test library or sign in to the account that owns this session." /><Button asChild><a href="#library">Test library</a></Button></>}
+    </main>
+    {plan && <SessionPlan key={`${plan.test.id}/${plan.mode}`} plan={plan} close={() => setPlan(undefined)} />}
+    {account && <Account session={session} close={() => setAccount(false)} />}
+  </>
+}
+type AttemptMode = Plan['mode']
+
+function Account({ session, close }: { session: Session | null; close: () => void }) {
+  const [create, setCreate] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function authenticate(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase) return
+    setBusy(true)
+    setMessage('')
+    try {
+      const credentials = { email: email.trim(), password }
+      const result = create ? await supabase.auth.signUp({
+        ...credentials, options: { emailRedirectTo: new URL(location.pathname, location.origin).href },
+      }) : await supabase.auth.signInWithPassword(credentials)
+      if (result.error) throw result.error
+      if (result.data.session) close()
+      else setMessage('Check your email to confirm your account.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not connect. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Modal title={session ? 'Your account' : create ? 'Create an account' : 'Sign in'} description={session ? session.user.email ?? 'Signed in' : 'Use an email address and password to sync your progress across devices.'} open onChange={open => { if (!open) close() }}>
+    {session ? <div className="dialog-actions"><Button variant="outline" disabled={busy} onClick={async () => {
+      setBusy(true)
+      const result = await supabase?.auth.signOut({ scope: 'local' })
+      setBusy(false)
+      if (result?.error) setMessage(result.error.message)
+      else { location.hash = 'dashboard'; close() }
+    }}><LogOut size={16} /> Sign out</Button></div> : supabase ? <form className="field-stack" onSubmit={authenticate}>
+      <label>Email<input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
+      <label>Password<input type="password" required minLength={create ? 8 : 1} autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} /></label>
+      <div className="dialog-actions"><Button variant="quiet" type="button" onClick={() => { setCreate(!create); setMessage('') }}>{create ? 'Use existing account' : 'Create account'}</Button><Button type="submit" disabled={busy}>{busy ? 'Connecting…' : create ? 'Sign up' : 'Sign in'}</Button></div>
+    </form> : <Notice>Cloud login needs a connected Supabase project. You can study with local progress in the guest workspace.</Notice>}
+    {message && <Notice>{message}</Notice>}
+  </Modal>
+}
+
+function Settings({ session, onAccount }: { session: Session | null; onAccount: () => void }) {
+  const prefs = useStudy(state => state.prefs)
+  const [intervals, setIntervals] = useState(prefs.intervals.join(', '))
+  const [status, setStatus] = useState('')
+  return <>
+    <PageHeading title="Settings" subtitle="Manage your account, reading layout, and study schedule." />
+    <div className="settings-grid">
+      <section className="panel detail-panel">
+        <h2>Appearance</h2>
+        <div className="field-stack">
+          <label>Theme<select value={prefs.theme} onChange={e => void updatePrefs({ theme: e.target.value as typeof prefs.theme })}><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+          <label>Reading text size · {prefs.textSize}px<input type="range" min={14} max={24} value={prefs.textSize} onChange={e => void updatePrefs({ textSize: Number(e.target.value) })} /></label>
+          <label>Passage panel width · {prefs.split}%<input type="range" min={34} max={66} value={prefs.split} onChange={e => void updatePrefs({ split: Number(e.target.value) })} /></label>
+        </div>
+      </section>
+      <section className="panel detail-panel">
+        <h2>Review schedule</h2>
+        <form className="field-stack" onSubmit={e => {
+          e.preventDefault()
+          const days = intervals.split(',').map(value => Number(value.trim()))
+          if (days.some((value, index) => !Number.isInteger(value) || value < 1 || value > 365 || (index > 0 && value <= days[index - 1]))) {
+            setStatus('Enter increasing whole numbers from 1 to 365, separated by commas.')
+            return
+          }
+          void updatePrefs({ intervals: days })
+          setStatus('Review intervals saved.')
+        }}><label>Intervals in days<input value={intervals} onChange={e => setIntervals(e.target.value)} placeholder="1, 3, 7, 14" /></label><Button type="submit" className="self-start">Save intervals</Button>{status && <p role="status">{status}</p>}</form>
+      </section>
+      <section className="panel detail-panel">
+        <h2>Account</h2>
+        <p>{session?.user.email ?? 'Guest progress is saved in this browser.'}</p>
+        <Button variant="outline" onClick={onAccount}>{session ? 'Manage account' : 'Sign in'}</Button>
+      </section>
+    </div>
+  </>
+}
+
+createRoot(document.getElementById('root')!).render(<App />)
