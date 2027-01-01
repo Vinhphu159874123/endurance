@@ -218,6 +218,10 @@ button, select, a.button { touch-action: manipulation; }
 .catalog-source { padding: 12px 17px; }
 .library-panel .panel-header p { margin-top: 4px; font-size: .87rem; }
 .library-empty h2 { color: var(--ink); margin-bottom: 4px; }
+.book-source { margin-bottom: 14px; }
+.book-source .panel-header p { font-size: .86rem; margin-top: 4px; }
+.book-source .notice { margin: 10px 14px; }
+.book-pdf { display: block; width: 100%; height: max(38rem, 78vh); border: 0; border-radius: 0 0 10px 10px; }
 .plan-summary { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .9rem; }
 
 .focused-main { padding: 18px clamp(12px, 2vw, 28px); max-width: 1600px; margin-inline: auto; }

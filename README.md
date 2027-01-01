@@ -15,7 +15,7 @@ Guest progress and imported material are saved in this browser’s IndexedDB. `n
 
 ## Enable per-user accounts
 
-1. Create or select a Supabase project. Run the [progress migration](supabase/migrations/20270101000000_study.sql) and then the [approval migration](supabase/migrations/20270101000100_study_approval.sql) using the SQL Editor or Supabase CLI.
+1. Create or select a Supabase project. Apply the [progress](supabase/migrations/20270101000000_study.sql), [approval](supabase/migrations/20270101000100_study_approval.sql), and [source library](supabase/migrations/20270101000200_cambridge_source_books.sql) migrations in order using the SQL Editor or Supabase CLI.
 2. Copy `.env.example` to `.env.local`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from the project’s Connect dialog. Restart Vite.
 3. In Supabase Auth, enable email and password sign-in. Set the production Site URL and allow the exact local and production app URLs as redirect URLs, including the GitHub Pages project path and trailing slash when applicable. Configure custom SMTP if users outside your Supabase team need confirmation emails. [Supabase email delivery](https://supabase.com/docs/guides/auth/auth-smtp)
 4. For a manually approved workspace, turn off Confirm email in **Authentication → Sign In / Providers**. Run `npm run owner:setup` and run the resulting `private/owner-setup.sql` once. Create your account and enter the code from `private/owner-setup.txt` under **Owner setup** on the approval screen. Keep the text file private. The code expires when used.
@@ -28,6 +28,8 @@ Row-level security restricts progress and the private Storage bucket to each acc
 ## Add authorized test material
 
 The library records Cambridge IELTS Academic volumes 12–21. Use your own authorized files. Keep PDFs, answer keys, extracted text, and audio under the ignored `private/` directory. Include only material you have permission to share in any deployment.
+
+Approved members can open preloaded PDFs from each volume in **Test library → Cambridge catalog**. The shared source catalog is stored in PostgreSQL and files live in the private `study-source-books` bucket. A source PDF is ready to read as uploaded. Exam and learning modes use separately structured tests.
 
 ```sh
 npm run extract -- private/reading.pdf

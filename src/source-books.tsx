@@ -1,0 +1,72 @@
+import { useEffect, useState } from 'react'
+import { ArrowUpRight, BookOpen, FileText } from 'lucide-react'
+import { supabase, useStudy } from './persistence'
+import { Button, Notice } from './ui'
+
+export type SourceBook = { volume: number; pages: number; text_pages: number }
+
+export function useSourceBooks(enabled: boolean) {
+  const owner = useStudy(state => state.owner)
+  const [result, setResult] = useState<{ owner: string; books: SourceBook[]; error?: string }>()
+  useEffect(() => {
+    if (!enabled || !supabase || owner === 'guest') return
+    let active = true
+    const load = async () => {
+      try {
+        const { data, error } = await supabase!.from('study_source_books').select('volume,pages,text_pages').order('volume')
+        if (active) setResult({ owner, books: data ?? [], error: error ? 'Could not load the source library.' : undefined })
+      } catch {
+        if (active) setResult({ owner, books: [], error: 'Could not load the source library.' })
+      }
+    }
+    void load()
+    window.addEventListener('online', load)
+    return () => { active = false; window.removeEventListener('online', load) }
+  }, [enabled, owner])
+  const visible = result?.owner === owner ? result : undefined
+  return { owner, books: visible?.books ?? [], error: visible?.error }
+}
+
+export function BookSource({ volume, book, owner, error }: { volume: number; book?: SourceBook; owner: string; error?: string }) {
+  const [document, setDocument] = useState<File>()
+  const [loading, setLoading] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    if (!document) return
+    const link = URL.createObjectURL(document)
+    setSrc(link)
+    return () => URL.revokeObjectURL(link)
+  }, [document])
+
+  async function openPdf() {
+    if (!supabase) return
+    setLoading(true)
+    setFailure('')
+    try {
+      const { data, error } = await supabase.storage.from('study-source-books').download(`cambridge-${volume}.pdf`)
+      if (error || !data) throw error
+      setDocument(new File([data], `Cambridge IELTS ${volume} Academic.pdf`, { type: 'application/pdf' }))
+    } catch {
+      setFailure('The PDF could not be opened. Try again when you are connected.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (!book && owner !== 'guest' && !error) return null
+  return <section className="panel book-source">
+    <header className="panel-header">
+      <div>
+        <div className="section-heading"><BookOpen size={17} /><h2>Source book</h2></div>
+        {book && <p className="muted">{book.pages} PDF pages</p>}
+        {!book && owner === 'guest' && <p className="muted">Use your approved account to access source books.</p>}
+      </div>
+      {owner === 'guest' ? <Button asChild variant="outline" size="small"><a href={`#signin/library/${volume}`}>Sign in</a></Button> : book && (src
+        ? <Button asChild variant="outline" size="small"><a href={src} target="_blank" rel="noreferrer">Open in new tab <ArrowUpRight size={15} /></a></Button>
+        : <Button onClick={() => void openPdf()} disabled={loading} size="small"><FileText size={15} /> {loading ? 'Loading PDF…' : 'Open PDF'}</Button>)}
+    </header>
+    {(failure || error) && <Notice>{failure || error}</Notice>}
+    {src && <iframe className="book-pdf" src={src} title={`Cambridge IELTS ${volume} Academic PDF`} />}
+  </section>
+}

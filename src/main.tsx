@@ -35,9 +35,11 @@ function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(!supabase)
   const [storageError, setStorageError] = useState('')
-  const [routePage = 'dashboard', id] = route
+  const [routePage = 'dashboard', routeId, returnSection] = route
   const accountRoute = routePage === 'signin' || routePage === 'signup'
-  const page = accountRoute ? 'dashboard' : routePage
+  const backToLibrary = accountRoute && routeId === 'library'
+  const page = accountRoute ? backToLibrary ? 'library' : 'dashboard' : routePage
+  const id = backToLibrary ? returnSection : routeId
   const membership = useAccess(session?.user.id)
   const blocked = session && membership.access?.status !== 'approved'
   const activeOwner = session && !blocked ? session.user.id : 'guest'
@@ -81,7 +83,7 @@ function App() {
   return <>
     <a className="skip-link" href="#main-content" onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus() }}>Skip to content</a>
     {!active && !blocked && <aside className="app-nav">
-      <a href="#dashboard" className="brand"><img src={logo} width="40" height="40" alt="" /><span><strong>Margin</strong><small>IELTS practice</small></span></a>
+      <a href="#dashboard" className="brand"><img src={logo} width="40" height="40" alt="" /><span><strong>Margin</strong><small>VP with Luv</small></span></a>
       <nav aria-label="Main navigation">
         {navigation.map(({ id, title, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={id === page || (id === 'review' && page === 'result') ? 'page' : undefined}><Icon size={18} strokeWidth={1.8} /><span>{title}</span></a>)}
         {membership.access?.is_admin && <a href="#approvals" aria-current={page === 'approvals' ? 'page' : undefined}><UsersRound size={18} strokeWidth={1.8} /> Account approvals</a>}
@@ -110,7 +112,7 @@ function App() {
     {plan && !blocked && <SessionPlan key={`${plan.test.id}/${plan.mode}`} plan={plan} close={() => setPlan(undefined)} />}
     {(account || accountRoute) && authReady && !blocked && <Account key={routePage} session={session} initiallyCreating={routePage === 'signup'} close={() => {
       setAccount(false)
-      if (accountRoute) location.hash = 'dashboard'
+      if (accountRoute) location.hash = backToLibrary ? `library/${id ?? ''}` : 'dashboard'
     }} />}
   </>
 }

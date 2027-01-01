@@ -4,6 +4,7 @@ import { catalog, catalogSource, flatten, questionTypes, testSchema, type Attemp
 import { originalTests } from './practice-data'
 import { restoreMaterial, saveMaterial, updatePrefs, useStudy } from './persistence'
 import { insightRows } from './insights'
+import { BookSource, useSourceBooks } from './source-books'
 import { Button, Modal, Notice, PageHeading } from './ui'
 import { begin } from './workspace'
 
@@ -44,6 +45,7 @@ export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; sec
   const [type, setType] = useState('')
   const [status, setStatus] = useState('')
   const [importOpen, setImportOpen] = useState(false)
+  const { owner, books, error: sourceError } = useSourceBooks(Boolean(volume || showCatalog))
   const scores = insightRows(attempts, tests)
   function reserve(id: string) {
     void updatePrefs({ reserved: prefs.reserved.includes(id) ? prefs.reserved.filter(item => item !== id) : [...prefs.reserved, id] })
@@ -70,6 +72,7 @@ export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; sec
       <a href="#library" aria-current={!showCatalog ? 'page' : undefined}>Available tests <span>{tests.length}</span></a>
       <a href="#library/cambridge" aria-current={showCatalog ? 'page' : undefined}>Cambridge catalog <span>{catalog.length}</span></a>
     </nav>}
+    {volume && <BookSource key={`${owner}/${volume.number}`} volume={volume.number} owner={owner} book={books.find(book => book.volume === volume.number)} error={sourceError} />}
     {!showCatalog ? <section className="panel library-panel">
       {(!volume || collection.length > 0) && <div className="library-filters">
         <label className="search"><Search size={16} /><input type="search" aria-label="Search tests" placeholder="Search tests" value={term} onChange={e => setTerm(e.target.value)} /></label>
@@ -96,8 +99,8 @@ export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; sec
         </article>
       }) : volume && !collection.length
         ? <div className="empty-inline library-empty">
-          <h2>No tests added for this volume</h2>
-          <p>Import test questions and any audio you have permission to use, or open an original practice set.</p>
+          <h2>No interactive tests for this volume</h2>
+          <p>Open an original practice set to study in exam or learning mode.</p>
           <Button asChild variant="outline"><a href="#library">Browse available tests <ArrowRight size={15} /></a></Button>
         </div>
         : <div className="empty-inline library-empty"><p>No available tests match these filters.</p><Button variant="outline" onClick={() => { setTerm(''); setSkill(''); setTrack(''); setBook(''); setType(''); setStatus('') }}>Clear filters</Button></div>}
@@ -105,13 +108,14 @@ export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; sec
       <header className="panel-header"><div><h2>Cambridge IELTS Academic</h2><p className="muted">Volumes 12–21</p></div><a className="inline-link" href="https://www.cambridgeenglish.org/exams-and-tests/ielts/preparation/" target="_blank" rel="noreferrer">Publisher <ArrowUpRight size={15} /></a></header>
       {catalog.map(item => {
         const count = tests.filter(t => t.book === item.number).length
+        const hasBook = books.some(book => book.volume === item.number)
         const id = `book-${item.number}`
         return <article key={item.number} className="catalog-row">
           <a className="catalog-volume" href={`#library/${item.number}`}>
             <BookOpen size={18} aria-hidden="true" />
             <strong>Cambridge IELTS {item.number}</strong>
             <span className="catalog-year">{item.year}</span>
-            <span className="catalog-status">{count ? `${count} ${count === 1 ? 'test' : 'tests'}` : 'No tests added'}</span>
+            <span className="catalog-status">{count ? `${count} ${count === 1 ? 'test' : 'tests'}` : hasBook ? 'PDF available' : owner === 'guest' ? 'Sign in for PDF' : 'No tests added'}</span>
             <ArrowRight size={16} aria-hidden="true" />
           </a>
           <Button variant="quiet" size="icon" aria-label={`${prefs.reserved.includes(id) ? 'Unreserve' : 'Reserve'} volume ${item.number}`} aria-pressed={prefs.reserved.includes(id)} onClick={() => reserve(id)}><Bookmark size={17} /></Button>
