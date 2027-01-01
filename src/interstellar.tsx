@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { Minus, X } from 'lucide-react'
+import { ArrowUpRight, Minus, X } from 'lucide-react'
 import { Button } from './ui'
 
 /** A four-slab robot in the spirit of TARS. The outer slabs step forward when its button is hovered. */
@@ -59,6 +59,11 @@ export function Soundtrack() {
     },
   })
 
+  /** Browsers often keep the Spotify login from a player inside another site, which then plays only previews. Its own window has the login. */
+  function openWindow() {
+    if (window.open(soundtrack, 'endurance-soundtrack', 'popup,width=420,height=560')) setOpen(false)
+  }
+
   function toggle() {
     if (open) { setHidden(!hidden); return }
     setOpen(true)
@@ -78,7 +83,7 @@ export function Soundtrack() {
         </div>
       </header>
       <iframe style={{ height }} src={soundtrack} title="Interstellar soundtrack on Spotify" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" />
-      <p className="soundtrack-note">Only previews? <a className="inline-link" href={soundtrack.replace('/embed', '')} target="_blank" rel="noreferrer">Log in to Spotify</a>, then close and reopen this player.</p>
+      <div className="soundtrack-note"><Button size="small" variant="outline" onClick={openWindow}>Play full songs <ArrowUpRight size={14} /></Button><span>Opens a small window. Log in to Spotify there.</span></div>
       <button type="button" className="soundtrack-resize" aria-label="Resize the player with the arrow keys" title="Drag to resize" {...drag(resize)} />
     </section>}
   </>
