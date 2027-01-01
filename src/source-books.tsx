@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, BookOpen, FileText } from 'lucide-react'
+import { needsPdfPages, PdfPages } from './pdf-pages'
 import { loadSourcePdf, supabase, useStudy } from './persistence'
 import { Button, Notice } from './ui'
 
@@ -65,12 +66,14 @@ export function BookSource({ volume, book, owner, error }: { volume: number; boo
         : <Button onClick={() => void openPdf()} disabled={loading} size="small"><FileText size={15} /> {loading ? 'Loading PDF…' : 'Open PDF'}</Button>)}
     </header>
     {(failure || error) && <Notice>{failure || error}</Notice>}
-    {src && <iframe className="book-pdf" src={src} title={`Cambridge IELTS ${volume} Academic PDF`} />}
+    {needsPdfPages ? document && <div className="book-pdf"><PdfPages file={document} /></div>
+      : src && <iframe className="book-pdf" src={src} title={`Cambridge IELTS ${volume} Academic PDF`} />}
   </section>
 }
 
 /** The book beside an answer sheet, opened at the page where the current part starts. */
 export function SheetSource({ volume, page }: { volume: number; page: number }) {
+  const [book, setBook] = useState<Blob>()
   const [src, setSrc] = useState('')
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
@@ -80,7 +83,9 @@ export function SheetSource({ volume, page }: { volume: number; page: number }) 
     setFailed(false)
     loadSourcePdf(volume).then(file => {
       if (done) return
-      link = URL.createObjectURL(new Blob([file], { type: 'application/pdf' }))
+      const pdf = new Blob([file], { type: 'application/pdf' })
+      link = URL.createObjectURL(pdf)
+      setBook(pdf)
       setSrc(link)
     }).catch(() => { if (!done) setFailed(true) })
     return () => { done = true; if (link) URL.revokeObjectURL(link) }
@@ -89,7 +94,8 @@ export function SheetSource({ volume, page }: { volume: number; page: number }) 
   return <section className="sheet-source" aria-label="Source book">
     <header><span>Cambridge IELTS {volume} · PDF page {page}</span>{src && <a className="inline-link" href={target} target="_blank" rel="noreferrer">Open in new tab <ArrowUpRight size={14} /></a>}</header>
     {failed ? <div className="empty-inline"><p>The book could not be opened. Check your connection.</p><Button size="small" variant="outline" onClick={() => setTries(tries + 1)}>Try again</Button></div>
-      : src ? <iframe key={target} src={target} title={`Cambridge IELTS ${volume} PDF`} /> : <p className="empty-inline" role="status">Loading PDF…</p>}
+      : needsPdfPages && book ? <PdfPages file={book} page={page} />
+        : src ? <iframe key={target} src={target} title={`Cambridge IELTS ${volume} PDF`} /> : <p className="empty-inline" role="status">Loading PDF…</p>}
   </section>
 }
 

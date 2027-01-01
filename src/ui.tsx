@@ -5,6 +5,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import { CircleAlert, X } from 'lucide-react'
+import { Tars } from './interstellar'
 import { resolveMedia, useStudy } from './persistence'
 
 const buttonVariants = cva('button', {
@@ -25,7 +26,7 @@ export function Modal({ title, description, open, onChange, children }: {
       <Dialog.Overlay className="dialog-overlay" />
       <Dialog.Content className="dialog-content">
         <Dialog.Close asChild><Button className="dialog-close" size="icon" variant="quiet" aria-label="Close"><X size={18} /></Button></Dialog.Close>
-        <Dialog.Title>{title}</Dialog.Title>
+        <Dialog.Title><Tars /> {title}</Dialog.Title>
         <Dialog.Description>{description}</Dialog.Description>
         {children}
       </Dialog.Content>

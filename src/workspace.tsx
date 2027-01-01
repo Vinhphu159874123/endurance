@@ -1,25 +1,31 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Clock3, Flag, Headphones, Highlighter, Lightbulb, Play, Volume2 } from 'lucide-react'
 import { answered, choices, correct, flatten, marks, numberLabel, totalMarks, type Annotation, type Answer, type Attempt, type Group, type PracticeTest, type Question } from './model'
 import { advanceReview, insightRows, reviewQueue } from './insights'
 import { updateAttempt, updatePrefs, updateWord, useStudy } from './persistence'
+import { GroupText, Marked, selectedMarks, type Mark } from './book-text'
+import { Soundtrack } from './interstellar'
+import { BookPicture } from './pdf-pages'
 import { SheetAudio, SheetSource } from './source-books'
 import { Button, Modal, Notice, QuestionImage, useMedia } from './ui'
 
 const defaultDate = () => Date.now()
 // Longer gaps between checkpoints mean the device slept or the tab was inactive.
 const longestGap = 15
+// A tall screen shows the passage above the questions instead of beside them.
+const stacked = '(max-width: 900px) and (orientation: portrait)'
 const timeText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
 export function QuestionInput({ group, q, answer, onChange, hideChoices }: { group: Group; q: Question; answer?: Answer; onChange: (answer: Answer) => void; hideChoices?: boolean }) {
   const options = choices(group, q)
+  const words = q.optionText ?? group.optionText ?? {}
   if (hideChoices && group.type === 'Matching Headings') return <p className="muted">Write a paragraph summary to unlock the headings.</p>
   if (!options.length) return <div className="typed-answer">
     <input aria-label={`Question ${q.number} answer`} value={typeof answer === 'string' ? answer : ''} onChange={event => onChange(event.target.value)} placeholder="Enter your answer" autoComplete="off" spellCheck={false} />
     {q.maxWords && <small>Maximum {q.maxWords} words</small>}
   </div>
   if (group.type.startsWith('Matching')) return <select aria-label={`Question ${q.number} answer`} value={typeof answer === 'string' ? answer : ''} onChange={event => onChange(event.target.value)}>
-    <option value="">Select an answer</option>{options.map(option => <option key={option}>{option}</option>)}
+    <option value="">Select an answer</option>{options.map(option => <option key={option} value={option}>{option}{words[option] && `  ${words[option]}`}</option>)}
   </select>
   const multiple = group.type === 'Multiple Answers'
   const selected = Array.isArray(answer) ? answer : []
@@ -29,7 +35,7 @@ export function QuestionInput({ group, q, answer, onChange, hideChoices }: { gro
       const active = multiple ? selected.includes(option) : answer === option
       return <label key={option} data-active={active}><input type={multiple ? 'checkbox' : 'radio'} name={`answer-${q.id}`} checked={active}
         disabled={multiple && !active && selected.length >= (q.select ?? 2)}
-        onChange={() => onChange(multiple ? active ? selected.filter(choice => choice !== option) : [...selected, option] : option)} /> {option}</label>
+        onChange={() => onChange(multiple ? active ? selected.filter(choice => choice !== option) : [...selected, option] : option)} /> {words[option] ? <span><b>{option}</b> {words[option]}</span> : option}</label>
     })}
   </div>
 }
@@ -56,7 +62,10 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   const prefs = useStudy(state => state.prefs)
   const [now, setNow] = useState(defaultDate)
   const [confirm, setConfirm] = useState(false)
-  const [selection, setSelection] = useState<(Annotation & { term: string; context: string }) | null>(null)
+  const [selection, setSelection] = useState<{ marks: Mark[]; term: string; context: string } | null>(null)
+  const [openMark, setOpenMark] = useState<Annotation>()
+  const [split, setSplit] = useState(prefs.split)
+  const [bookPage, setBookPage] = useState(false)
   const [note, setNote] = useState('')
   const [hideHeadings, setHideHeadings] = useState(false)
   const [annotationMessage, setAnnotationMessage] = useState('')
@@ -64,6 +73,7 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   const [jumpTarget, setJumpTarget] = useState('')
   const questionPanel = useRef<HTMLDivElement>(null)
   const passagePanel = useRef<HTMLDivElement>(null)
+  const columns = useRef<HTMLDivElement>(null)
   const timing = useRef({ question: attempt.focus, at: Date.now() })
   const rows = flatten(test, attempt.questionIds)
   const active = rows.find(row => row.q.id === attempt.focus) ?? rows[0]
@@ -72,8 +82,10 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   const answers = blind ? attempt.blind?.answers ?? {} : attempt.answers
   const learning = !blind && attempt.mode === 'Learning'
   const { sheet } = test
+  const written = sheet?.written
+  const scanned = sheet && !written
   const examAudio = Boolean(test.audio) && !blind && !learning
-  const twoPanels = test.skill === 'Reading' || Boolean(sheet)
+  const twoPanels = test.skill === 'Reading' || Boolean(scanned)
   const partName = test.skill === 'Reading' ? 'Passage' : 'Part'
   const available = !(examAudio && !attempt.audioStarted)
   const remaining = !blind && attempt.deadline != null ? Math.max(0, Math.ceil((attempt.deadline - now) / 1000)) : undefined
@@ -158,13 +170,18 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   useEffect(() => {
     if (!jumpTarget) return
     const node = questionPanel.current?.querySelector<HTMLElement>(`[data-question="${jumpTarget}"]`)
-    node?.scrollIntoView({ block: 'nearest' })
-    node?.focus({ preventScroll: true })
+    const section = node?.closest('.question-group')
+    // The first question of a group brings its instructions along.
+    if (section?.querySelector('[data-question]') === node) section?.scrollIntoView({ block: 'start' })
+    else node?.scrollIntoView({ block: 'nearest' })
+    ;(node?.querySelector<HTMLElement>('.gap-input') ?? node)?.focus({ preventScroll: true })
     setJumpTarget('')
   }, [jumpTarget, active.part.id])
   useEffect(() => {
     if (passagePanel.current) passagePanel.current.scrollTop = 0
+    document.querySelector('.number-groups [data-current]')?.scrollIntoView({ block: 'nearest', inline: 'start' })
     setSelection(null)
+    setOpenMark(undefined)
     setNote('')
     setCue(undefined)
   }, [active.part.id])
@@ -184,25 +201,15 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   }
 
   function captureSelection() {
-    const selected = window.getSelection()
-    if (!selected?.rangeCount || selected.isCollapsed) return
-    const range = selected.getRangeAt(0)
-    const node = range.startContainer.parentElement?.closest<HTMLElement>('[data-paragraph]')
-    if (!node || !node.contains(range.endContainer)) return
-    const prefix = document.createRange()
-    prefix.selectNodeContents(node)
-    prefix.setEnd(range.startContainer, range.startOffset)
-    const start = prefix.toString().length
-    const term = range.toString()
-    if (!term.trim()) return
-    setSelection({ part: active.part.id, paragraph: node.dataset.paragraph!, start, end: start + term.length, term, context: node.textContent ?? '', note: '' })
+    const found = columns.current && selectedMarks(columns.current, active.part.id)
+    if (found) { setOpenMark(undefined); setSelection(found) }
   }
 
   // Phones and tablets select text with handles, which send no mouse events.
   const capture = useRef(captureSelection)
   capture.current = captureSelection
   useEffect(() => {
-    if (test.skill !== 'Reading' || !matchMedia('(pointer: coarse)').matches) return
+    if (!matchMedia('(pointer: coarse)').matches) return
     let timer: ReturnType<typeof setTimeout>
     const changed = () => {
       clearTimeout(timer)
@@ -213,13 +220,13 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
       clearTimeout(timer)
       document.removeEventListener('selectionchange', changed)
     }
-  }, [test.skill])
+  }, [])
 
   function saveMark(event: FormEvent) {
     event.preventDefault()
     if (!selection) return
-    const mark: Annotation = { part: selection.part, paragraph: selection.paragraph, start: selection.start, end: selection.end, note: note.trim() }
-    patch(current => ({ ...current, annotations: [...current.annotations.filter(a => a.part !== mark.part || a.paragraph !== mark.paragraph || a.end <= mark.start || a.start >= mark.end), mark] }))
+    const added = selection.marks.map(mark => ({ ...mark, note: note.trim() }))
+    patch(current => ({ ...current, annotations: [...current.annotations.filter(a => !added.some(mark => a.part === mark.part && a.paragraph === mark.paragraph && a.end > mark.start && a.start < mark.end)), ...added] }))
     setSelection(null)
     setNote('')
     window.getSelection()?.removeAllRanges()
@@ -239,56 +246,99 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   }
 
   const confidence = blind ? attempt.blind?.confidence ?? {} : attempt.confidence
-  return <div className="workspace" data-skill={twoPanels ? 'Reading' : test.skill} data-sheet={sheet ? true : undefined}>
+  const marked = { part: active.part.id, marks: attempt.annotations, onMark: (mark: Annotation) => { setSelection(null); setOpenMark(mark) } }
+
+  function resize(value: number, save = false) {
+    const next = Math.round(Math.min(72, Math.max(28, value)))
+    setSplit(next)
+    if (save) void updatePrefs({ split: next })
+  }
+
+  function flagButton(q: Question) {
+    const flagged = attempt.flags.includes(q.id)
+    return <Button size="icon" variant="quiet" aria-label={`${flagged ? 'Unflag' : 'Flag'} question ${q.number}`} aria-pressed={flagged} className={flagged ? 'flag-active' : ''} onClick={() => patch(current => ({ ...withTime(current, q.id), flags: flagged ? current.flags.filter(id => id !== q.id) : [...current.flags, q.id] }))}><Flag size={16} /></Button>
+  }
+
+  function questionTools(q: Question, group: Group) {
+    const level = attempt.assisted[q.id] ?? 0
+    // Book tests have no written hints, so help starts at the evidence when there is some.
+    const next = !sheet ? level + 1 : q.evidence && level < 3 ? 3 : 4
+    return <>
+      {(learning || blind) && <div className="question-tools">
+        <label className="confidence">Confidence <select aria-label={`Question ${q.number} confidence`} value={confidence[q.id] ?? ''} onChange={e => {
+          const value = e.target.value
+          patch(current => blind && current.blind ? { ...current, blind: { ...current.blind, confidence: { ...current.blind.confidence, [q.id]: value } } } : { ...current, confidence: { ...current.confidence, [q.id]: value } })
+        }}><option value="">Set level</option><option>Low</option><option>Medium</option><option>High</option></select></label>
+        {learning && level < 4 && <Button size="small" variant="quiet" onClick={() => patch(current => ({ ...withTime(current, q.id), assisted: { ...current.assisted, [q.id]: next } }))}><Lightbulb size={15} /> {['Get a hint', 'Find the source', 'Show evidence', 'Reveal answer'][next - 1]}</Button>}
+      </div>}
+      {learning && level > 0 && <div className="hint-box">
+        {!sheet && <><p>{q.hint ?? (test.skill === 'Reading' ? 'Identify the key idea in the question and look for the same meaning in the passage.' : 'Listen for a paraphrase of the words around the gap, then check the form of your answer.')}</p>
+        {level >= 2 && (q.paragraph ? <p>Look at paragraph <strong>{q.paragraph}</strong>.</p> : q.segment ? <Button size="small" variant="outline" onClick={() => setCue({ ...q.segment! })}><Play size={14} /> Play relevant segment</Button> : <p>Look for the detail that distinguishes this answer from the alternatives.</p>)}</>}
+        {sheet && level >= 3 && q.segment && test.audio && <Button size="small" variant="outline" onClick={() => setCue({ ...q.segment! })}><Play size={14} /> Play relevant segment</Button>}
+        {level >= 3 && (!sheet || q.evidence) && <blockquote>{q.evidence ?? active.part.paragraphs.find(p => p.id === q.paragraph)?.text ?? 'No supporting excerpt was supplied for this question.'}</blockquote>}
+        {level >= 4 && <p><strong>{q.keys.join(group.type === 'Multiple Answers' ? ' + ' : ' / ')}</strong>{q.explanation && ` · ${q.explanation}`}{answered(answers[q.id]) && ` · ${correct(q, group, answers[q.id]) ? 'Your answer is correct' : 'Your answer differs'}`}</p>}
+      </div>}
+    </>
+  }
+
+  return <div className="workspace" data-skill={twoPanels ? 'Reading' : test.skill} data-sheet={scanned || undefined} data-written={written || undefined}>
     <header className="work-header">
       <Button variant="quiet" asChild size="icon"><a href={blind ? `#result/${attempt.id}` : '#library'} aria-label="Leave session"><ArrowLeft size={19} /></a></Button>
       <div className="work-title">{test.skill === 'Reading' ? <BookOpen size={19} /> : <Headphones size={19} />}<div><strong>{test.title}</strong><span>{test.skill} · {blind ? 'Blind review' : `${attempt.mode} mode`}</span></div></div>
+      <div className="workspace-adjust">
+        {!scanned && <label>Text size <input aria-label="Reading text size" type="range" min="14" max="26" value={prefs.textSize} onChange={e => void updatePrefs({ textSize: Number(e.target.value) })} /></label>}
+        {written && <Button size="small" variant="outline" onClick={() => setBookPage(true)}><BookOpen size={15} /> Book page</Button>}
+        {test.skill === 'Reading' && <Soundtrack />}
+      </div>
       {remaining !== undefined && <div className="timer" data-urgent={remaining < 300} aria-label="Time remaining"><Clock3 size={16} />{timeText(remaining)}</div>}
       <Button variant="outline" disabled={!available} onClick={() => setConfirm(true)}>{blind ? 'Submit revision' : 'Submit session'}</Button>
     </header>
-    <div className="workspace-tools">
-      <div className="part-tabs" aria-label={`${partName} navigation`}>
-        {visibleParts.map(part => <button key={part.id} disabled={!available} aria-pressed={part.id === active.part.id} onClick={() => go(rows.find(row => row.part.id === part.id)!.q.id)}>{partName} {test.parts.indexOf(part) + 1}</button>)}
-      </div>
-      {twoPanels && <div className="workspace-adjust">{!sheet && <label>Text size <input aria-label="Reading text size" type="range" min="14" max="24" value={prefs.textSize} onChange={e => void updatePrefs({ textSize: Number(e.target.value) })} /></label>}<label className="split-setting">Panel width <input aria-label="Passage panel width" type="range" min="34" max="66" value={prefs.split} onChange={e => void updatePrefs({ split: Number(e.target.value) })} /></label></div>}
-    </div>
     {test.skill === 'Listening' && !test.audio && !blind && <SheetAudio />}
     {test.audio && (examAudio || learning) && <AudioDesk start={sheet?.starts?.[test.parts.indexOf(active.part)]} test={test} attempt={attempt} exam={examAudio} transcript={active.part.transcript ?? []} cue={cue} onWord={saveWord}
       onStart={() => patch(current => {
         const start = Date.now()
         return { ...current, audioStarted: start, deadline: start + test.minutes * 60_000 }
       })} />}
-    {available && <div className={twoPanels ? 'workspace-columns' : 'workspace-columns listening-questions'} style={{ '--split': `${prefs.split}%`, '--passage-size': `${prefs.textSize}px` } as React.CSSProperties}>
-      {sheet && <SheetSource volume={sheet.volume} page={sheet.pages[active.index] ?? sheet.pages[0]} />}
-      {test.skill === 'Reading' && !sheet && <div className="passage-panel" ref={passagePanel} onMouseUp={captureSelection} onKeyUp={captureSelection} tabIndex={0} aria-label="Reading passage">
+    {available && <div className={twoPanels ? 'workspace-columns' : 'workspace-columns listening-questions'} ref={columns} onMouseUp={captureSelection} onKeyUp={captureSelection} style={{ '--split': `${split}%`, '--passage-size': `${prefs.textSize}px` } as React.CSSProperties}>
+      {scanned && <SheetSource volume={sheet.volume} page={sheet.pages[active.index] ?? sheet.pages[0]} />}
+      {test.skill === 'Reading' && !scanned && <div className="passage-panel" ref={passagePanel} tabIndex={0} aria-label="Reading passage">
         <div className="passage-meta">{partName} {active.index + 1}</div>
         <h1>{active.part.title}</h1>
-        {selection && <form className="selection-bar" onSubmit={saveMark}>
-          <span><Highlighter size={16} /> {selection.term.trim().slice(0, 45)}</span>
-          <input aria-label="Annotation note" placeholder="Optional note" value={note} onChange={e => setNote(e.target.value)} />
-          <Button size="small" type="submit">Highlight</Button>
-          {learning && <><Button size="small" variant="outline" type="button" onClick={() => saveWord(selection.term, selection.context)}>Save word</Button><a className="inline-link" href={`https://dictionary.cambridge.org/search/english/direct/?q=${encodeURIComponent(selection.term.trim())}`} target="_blank" rel="noreferrer">Dictionary</a></>}
-          <Button size="small" variant="quiet" type="button" onClick={() => setSelection(null)}>Clear</Button>
-        </form>}
-        <span className="sr-only" aria-live="polite">{annotationMessage}</span>
-        {learning && <label className="check-label"><input type="checkbox" checked={hideHeadings} onChange={event => setHideHeadings(event.target.checked)} /> Write summaries before choosing headings</label>}
+        {active.part.subtitle && <p className="passage-subtitle">{active.part.subtitle}</p>}
+        {learning && !written && <label className="check-label"><input type="checkbox" checked={hideHeadings} onChange={event => setHideHeadings(event.target.checked)} /> Write summaries before choosing headings</label>}
         {active.part.paragraphs.map(paragraph => {
-          const marks = attempt.annotations.filter(a => a.part === active.part.id && a.paragraph === paragraph.id).sort((a, b) => a.start - b.start)
-          return <div className="paragraph" key={paragraph.id}>
-            <b>{paragraph.id}</b>
-            <p data-paragraph={paragraph.id}>{marks.map((mark, index) => <Fragment key={mark.start}>
-              {paragraph.text.slice(marks[index - 1]?.end ?? 0, mark.start)}
-              <mark title={mark.note || 'Highlight'}>{paragraph.text.slice(mark.start, mark.end)}</mark>
-            </Fragment>)}{paragraph.text.slice(marks.at(-1)?.end ?? 0)}</p>
-            {marks.length > 0 && <div className="mark-list">{marks.map(mark => <button key={mark.start} type="button" onClick={() => patch(current => ({ ...current, annotations: current.annotations.filter(a => !(a.part === mark.part && a.paragraph === mark.paragraph && a.start === mark.start)) }))} title="Remove this highlight">{mark.note || paragraph.text.slice(mark.start, mark.end).slice(0, 28)} ×</button>)}</div>}
-            {learning && <details className="summary-box" open={hideHeadings || undefined}><summary>Paragraph {paragraph.id} summary</summary><textarea aria-label={`Paragraph ${paragraph.id} summary`} value={attempt.summaries[`${active.part.id}/${paragraph.id}`] ?? ''} onChange={e => patch(current => ({ ...current, summaries: { ...current.summaries, [`${active.part.id}/${paragraph.id}`]: e.target.value } }))} placeholder="Summarise the main idea in one sentence." /></details>}
+          const text = <Marked {...marked} id={paragraph.id} text={paragraph.text} />
+          if (paragraph.kind === 'image') return sheet && paragraph.page && paragraph.box && <BookPicture key={paragraph.id} volume={sheet.volume} page={paragraph.page} box={paragraph.box} alt={paragraph.text} />
+          if (paragraph.kind === 'heading') return <h2 className="passage-heading" key={paragraph.id}>{text}</h2>
+          if (paragraph.kind === 'note') return <p className="passage-note" key={paragraph.id}>{text}</p>
+          const letter = /^[A-Z]$/.test(paragraph.id)
+          return <div className="paragraph" key={paragraph.id} data-plain={!letter || undefined}>
+            {letter && <b>{paragraph.id}</b>}
+            <p>{text}</p>
+            {learning && letter && !written && <details className="summary-box" open={hideHeadings || undefined}><summary>Paragraph {paragraph.id} summary</summary><textarea aria-label={`Paragraph ${paragraph.id} summary`} value={attempt.summaries[`${active.part.id}/${paragraph.id}`] ?? ''} onChange={e => patch(current => ({ ...current, summaries: { ...current.summaries, [`${active.part.id}/${paragraph.id}`]: e.target.value } }))} placeholder="Summarise the main idea in one sentence." /></details>}
           </div>
         })}
       </div>}
+      {twoPanels && <div className="panel-divider" role="separator" tabIndex={0} aria-label="Resize the passage" aria-valuenow={split} aria-valuemin={28} aria-valuemax={72}
+        onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+        onPointerMove={e => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+          const box = columns.current!.getBoundingClientRect()
+          resize(matchMedia(stacked).matches ? (e.clientY - box.top) / box.height * 100 : (e.clientX - box.left) / box.width * 100)
+        }}
+        onPointerUp={() => resize(split, true)}
+        onKeyDown={e => {
+          const step = { ArrowLeft: -3, ArrowUp: -3, ArrowRight: 3, ArrowDown: 3 }[e.key]
+          if (step) { e.preventDefault(); resize(split + step, true) }
+        }} />}
       <div className="question-panel" ref={questionPanel} aria-label="Questions" tabIndex={0}>
         {active.part.groups.map(group => {
           const questions = inPart.filter(row => row.group === group)
           if (!questions.length) return null
+          const text = JSON.stringify(group.body ?? [])
+          const gaps = questions.filter(({ q }) => text.includes(`[[${q.number}]]`))
+          const inGap = gaps.find(row => row.q.id === active.q.id)
+          const listed = Object.entries(group.optionText ?? {}).filter(([, words]) => words)
           return <section className="question-group" key={group.id}>
             <div className="passage-meta">Questions {(() => {
               const first = questions[0].q.number
@@ -296,53 +346,73 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
               const end = last.number + marks(last, group) - 1
               return end > first ? `${first}–${end}` : first
             })()}</div>
-            <h2>{group.type}</h2>{!sheet && <p className="group-instructions">{group.instructions}</p>}
+            <h2>{group.type}</h2>
+            {!scanned && <div className="group-instructions">{group.instructions.split('\n').map((line, index) => <p key={index}><Marked {...marked} id={`${group.id}-i${index}`} text={line} /></p>)}</div>}
             {group.image && <QuestionImage testId={test.id} name={group.image} alt={group.imageAlt!} />}
-            {questions.map(({ q }) => {
-              const level = attempt.assisted[q.id] ?? 0
-              const flagged = attempt.flags.includes(q.id)
-              return <div className="question" data-question={q.id} tabIndex={-1} key={q.id}>
-                <div className="question-prompt"><span className="question-no">{numberLabel(q, group)}</span><p className={sheet && 'sr-only'}>{q.prompt}</p>
-                  <Button size="icon" variant="quiet" aria-label={`${flagged ? 'Unflag' : 'Flag'} question ${q.number}`} aria-pressed={flagged} className={flagged ? 'flag-active' : ''} onClick={() => patch(current => ({ ...withTime(current, q.id), flags: flagged ? current.flags.filter(id => id !== q.id) : [...current.flags, q.id] }))}><Flag size={16} /></Button>
-                </div>
-                <div className="question-body">
-                  <QuestionInput group={group} q={q} answer={answers[q.id]} onChange={answer => changeAnswer(q.id, answer)} hideChoices={hideHeadings && !(attempt.summaries[`${active.part.id}/${q.paragraph}`] ?? '').trim()} />
-                  {(learning || blind) && <div className="question-tools">
-                    <label className="confidence">Confidence <select aria-label={`Question ${q.number} confidence`} value={confidence[q.id] ?? ''} onChange={e => {
-                      const value = e.target.value
-                      patch(current => blind && current.blind ? { ...current, blind: { ...current.blind, confidence: { ...current.blind.confidence, [q.id]: value } } } : { ...current, confidence: { ...current.confidence, [q.id]: value } })
-                    }}><option value="">Set level</option><option>Low</option><option>Medium</option><option>High</option></select></label>
-                    {learning && level < 4 && <Button size="small" variant="quiet" onClick={() => patch(current => ({ ...withTime(current, q.id), assisted: { ...current.assisted, [q.id]: sheet ? 4 : level + 1 } }))}><Lightbulb size={15} /> {sheet ? 'Reveal answer' : ['Get a hint', 'Find the source', 'Show evidence', 'Reveal answer'][level]}</Button>}
-                  </div>}
-                  {learning && level > 0 && <div className="hint-box">
-                    {!sheet && <><p>{q.hint ?? (test.skill === 'Reading' ? 'Identify the key idea in the question and look for the same meaning in the passage.' : 'Listen for a paraphrase of the words around the gap, then check the form of your answer.')}</p>
-                    {level >= 2 && (q.paragraph ? <p>Look at paragraph <strong>{q.paragraph}</strong>.</p> : q.segment ? <Button size="small" variant="outline" onClick={() => setCue({ ...q.segment! })}><Play size={14} /> Play relevant segment</Button> : <p>Look for the detail that distinguishes this answer from the alternatives.</p>)}
-                    {level >= 3 && <blockquote>{q.evidence ?? active.part.paragraphs.find(p => p.id === q.paragraph)?.text ?? 'No supporting excerpt was supplied for this question.'}</blockquote>}</>}
-                    {level >= 4 && <p><strong>{q.keys.join(group.type === 'Multiple Answers' ? ' + ' : ' / ')}</strong>{q.explanation && ` · ${q.explanation}`}{answered(answers[q.id]) && ` · ${correct(q, group, answers[q.id]) ? 'Your answer is correct' : 'Your answer differs'}`}</p>}
-                  </div>}
-                </div>
+            {listed.length > 0 && <div className="option-list">{group.optionsTitle && <h3>{group.optionsTitle}</h3>}{listed.map(([id, words]) => <p key={id}><b>{id}</b><Marked {...marked} id={`${group.id}-o${id}`} text={words} /></p>)}</div>}
+            <GroupText {...marked} group={group} volume={sheet?.volume} gap={number => {
+              const row = questions.find(({ q }) => q.number === number)
+              if (!row) return <span className="gap-closed">({number}) ……</span>
+              const { q } = row
+              const value = answers[q.id]
+              const options = choices(group, q)
+              const props = { className: 'gap-input', 'aria-label': `Question ${number} answer`, value: typeof value === 'string' ? value : '', onFocus: () => { if (active.q.id !== q.id) patch(current => withTime(current, q.id)) } }
+              return <span className="gap" data-question={q.id} data-flagged={attempt.flags.includes(q.id) || undefined}><b>{number}</b>{options.length
+                ? <select {...props} onChange={e => changeAnswer(q.id, e.target.value)}><option value="">…</option>{options.map(option => <option key={option}>{option}</option>)}</select>
+                : <input {...props} onChange={e => changeAnswer(q.id, e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} />}</span>
+            }} />
+            {inGap && <div className="gap-tools"><span className="question-no">{numberLabel(inGap.q, group)}</span>{flagButton(inGap.q)}{questionTools(inGap.q, group)}</div>}
+            {questions.filter(row => !gaps.includes(row)).map(({ q }) => <div className="question" data-question={q.id} tabIndex={-1} key={q.id}>
+              <div className="question-prompt"><span className="question-no">{numberLabel(q, group)}</span><p className={scanned ? 'sr-only' : undefined}><Marked {...marked} id={q.id} text={q.prompt} /></p>
+                {flagButton(q)}
               </div>
-            })}
+              <div className="question-body">
+                <QuestionInput group={group} q={q} answer={answers[q.id]} onChange={answer => changeAnswer(q.id, answer)} hideChoices={hideHeadings && !(attempt.summaries[`${active.part.id}/${q.paragraph}`] ?? '').trim()} />
+                {questionTools(q, group)}
+              </div>
+            </div>)}
           </section>
         })}
       </div>
     </div>}
+    <span className="sr-only" aria-live="polite">{annotationMessage}</span>
+    {(selection || openMark) && <form className="selection-bar" onSubmit={saveMark}>
+      {selection ? <>
+        <span><Highlighter size={16} /> {selection.term.trim().slice(0, 32)}</span>
+        <Button size="small" type="submit">Highlight</Button>
+        <input aria-label="Annotation note" placeholder="Optional note" value={note} onChange={e => setNote(e.target.value)} />
+        {learning && <><Button size="small" variant="outline" type="button" onClick={() => saveWord(selection.term, selection.context)}>Save word</Button><a className="inline-link" href={`https://dictionary.cambridge.org/search/english/direct/?q=${encodeURIComponent(selection.term.trim())}`} target="_blank" rel="noreferrer">Dictionary</a></>}
+      </> : openMark && <>
+        <span><Highlighter size={16} /> {openMark.note || 'Highlight'}</span>
+        <Button size="small" variant="outline" type="button" onClick={() => {
+          patch(current => ({ ...current, annotations: current.annotations.filter(a => !(a.part === openMark.part && a.paragraph === openMark.paragraph && a.start === openMark.start)) }))
+          setOpenMark(undefined)
+        }}>Remove highlight</Button>
+      </>}
+      <Button size="small" variant="quiet" type="button" onClick={() => { setSelection(null); setOpenMark(undefined) }}>Close</Button>
+    </form>}
     <footer className="question-nav">
       <div className="question-nav-main">
-        <div className="number-groups">{visibleParts.map(part => <div key={part.id}>
-          <span>{partName} {test.parts.indexOf(part) + 1}</span><div>{rows.filter(row => row.part.id === part.id).map(({ q, group }) => {
-            const flagged = attempt.flags.includes(q.id)
-            const complete = answered(answers[q.id])
-            return <button type="button" key={q.id} onClick={() => go(q.id)} disabled={!available} aria-current={q.id === active.q.id ? 'step' : undefined} data-answered={complete} data-flagged={flagged} aria-label={`Question ${q.number}, ${complete ? 'answered' : 'unanswered'}${flagged ? ', flagged' : ''}`}>{numberLabel(q, group)}</button>
-          })}</div>
-        </div>)}</div>
+        <div className="number-groups" aria-label={`${partName} navigation`}>{visibleParts.map(part => {
+          const own = rows.filter(row => row.part.id === part.id)
+          const current = part.id === active.part.id
+          return <div key={part.id} data-current={current || undefined}>
+            <button type="button" className="part-button" aria-label={`${partName} ${test.parts.indexOf(part) + 1}`} aria-pressed={current} disabled={!available} onClick={() => go(own[0].q.id)}>{partName} {test.parts.indexOf(part) + 1}{!current && <small>{own.filter(({ q }) => answered(answers[q.id])).length}/{own.length}</small>}</button>
+            {current && <div>{own.map(({ q, group }) => {
+              const flagged = attempt.flags.includes(q.id)
+              const complete = answered(answers[q.id])
+              return <button type="button" key={q.id} onClick={() => go(q.id)} disabled={!available} aria-current={q.id === active.q.id ? 'step' : undefined} data-answered={complete} data-flagged={flagged} aria-label={`Question ${q.number}, ${complete ? 'answered' : 'unanswered'}${flagged ? ', flagged' : ''}`}>{numberLabel(q, group)}</button>
+            })}</div>}
+          </div>
+        })}</div>
+        <span className="legend-progress"><Check size={14} /> {totalAnswered}/{totalQuestions} answered</span>
         <div className="step-buttons">
           <Button variant="outline" size="icon" aria-label="Previous question" disabled={!available || active.q.id === rows[0].q.id} onClick={() => go(rows[rows.indexOf(active) - 1].q.id)}><ChevronLeft size={18} /></Button>
           <Button variant="outline" size="icon" aria-label="Next question" disabled={!available || active.q.id === rows.at(-1)?.q.id} onClick={() => go(rows[rows.indexOf(active) + 1].q.id)}><ChevronRight size={18} /></Button>
         </div>
       </div>
-      <div className="workspace-legend"><span><i /> Answered</span><span><i /> Current</span><span><i /> Flagged</span><span className="legend-progress"><Check size={14} /> {totalAnswered}/{totalQuestions} answered</span></div>
     </footer>
+    {bookPage && sheet && <Modal title={`Cambridge IELTS ${sheet.volume}`} description="The original page, in case a word in the text looks wrong." open onChange={setBookPage}><SheetSource volume={sheet.volume} page={sheet.pages[active.index] ?? sheet.pages[0]} /></Modal>}
     <Modal title={blind ? 'Submit blind review?' : 'Submit this session?'} description={`${totalAnswered} of ${totalQuestions} questions answered.`} open={confirm} onChange={setConfirm}>
       <div className="dialog-actions"><Button variant="outline" onClick={() => setConfirm(false)}>Keep working</Button><Button onClick={submit}>Submit <ArrowRight size={16} /></Button></div>
     </Modal>

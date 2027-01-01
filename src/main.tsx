@@ -4,6 +4,8 @@ import type { Session } from '@supabase/supabase-js'
 import { BookA, BookOpen, ChartNoAxesCombined, CircleUserRound, ClipboardCheck, FlaskConical, LayoutDashboard, LibraryBig, LogOut, Settings2, UsersRound } from 'lucide-react'
 import '@fontsource-variable/atkinson-hyperlegible-next'
 import '@fontsource-variable/source-serif-4'
+import '@fontsource-variable/bodoni-moda/opsz.css'
+import { Footer, Tars } from './interstellar'
 import './styles.css'
 import { Dashboard } from './dashboard'
 import { AccessGate, MemberApprovals, useAccess } from './access'
@@ -88,8 +90,8 @@ function App() {
     {!active && !blocked && <aside className="app-nav">
       <a href="#dashboard" className="brand"><img src={logo} width="40" height="40" alt="" /><span><strong>Endurance</strong><small>VP with Luv</small></span></a>
       <nav aria-label="Main navigation">
-        {navigation.map(({ id, title, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={id === page || (id === 'review' && page === 'result') ? 'page' : undefined}><Icon size={18} strokeWidth={1.8} /><span>{title}</span></a>)}
-        {membership.access?.is_admin && <a href="#approvals" aria-current={page === 'approvals' ? 'page' : undefined}><UsersRound size={18} strokeWidth={1.8} /> Account approvals</a>}
+        {navigation.map(({ id, title, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={id === page || (id === 'review' && page === 'result') ? 'page' : undefined}><Icon size={18} strokeWidth={1.8} /><span>{title}</span><Tars size={18} /></a>)}
+        {membership.access?.is_admin && <a href="#approvals" aria-current={page === 'approvals' ? 'page' : undefined}><UsersRound size={18} strokeWidth={1.8} /><span>Account approvals</span><Tars size={18} /></a>}
       </nav>
       <div className="profile">
         <button type="button" onClick={() => setAccount(true)}>
@@ -111,6 +113,7 @@ function App() {
                       : page === 'approvals' && membership.access?.is_admin ? <MemberApprovals />
                       : attempt && test && attempt.submitted ? <Result test={test} attempt={attempt} onPlan={setPlan} />
                         : <><PageHeading title="Session unavailable" subtitle="Open the test library or sign in to the account that owns this session." /><Button asChild><a href="#library">Test library</a></Button></>}
+      {!active && <Footer />}
     </main>
     {plan && !blocked && <SessionPlan key={`${plan.test.id}/${plan.mode}`} plan={plan} close={() => setPlan(undefined)} />}
     {recovering && session && <Modal title="Choose a new password" description={session.user.email ?? ''} open onChange={open => { if (!open) setRecovering(false) }}>
@@ -237,7 +240,7 @@ function Settings({ session, onAccount }: { session: Session | null; onAccount: 
         <div className="field-stack">
           <label>Theme<select value={prefs.theme} onChange={e => void updatePrefs({ theme: e.target.value as typeof prefs.theme })}><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <label>Reading text size · {prefs.textSize}px<input type="range" min={14} max={24} value={prefs.textSize} onChange={e => void updatePrefs({ textSize: Number(e.target.value) })} /></label>
-          <label>Passage panel width · {prefs.split}%<input type="range" min={34} max={66} value={prefs.split} onChange={e => void updatePrefs({ split: Number(e.target.value) })} /></label>
+          <label>Passage panel width · {prefs.split}%<input type="range" min={28} max={72} value={prefs.split} onChange={e => void updatePrefs({ split: Number(e.target.value) })} /></label>
         </div>
       </section>
       <section className="panel detail-panel">

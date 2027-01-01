@@ -12,20 +12,27 @@ const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
 const text = z.string().trim().min(1)
 const asset = z.string().regex(/^[\w.-]+$/).refine(name => name !== '.' && name !== '..')
 const segment = z.object({ start: z.number().min(0), end: z.number().positive(), text })
+// A framed part of a source book page, such as a map. The box is left, top, right, bottom as fractions of the page.
+const clip = { page: z.number().int().positive().optional(), box: z.array(z.number().min(0).max(1)).length(4).optional() }
+const optionText = z.record(z.string(), z.string()).optional()
+/** One line of a question text. `[[7]]` marks the gap for question 7. */
+const line = z.object({ kind: z.enum(['text', 'heading', 'bullet', 'subbullet', 'example', 'row', 'head', 'image']), text: z.string().optional(), cells: z.array(z.string()).optional(), ...clip })
 const question = z.object({
   id: identifier, number: z.number().int().positive(), prompt: text,
   options: z.array(text).min(2).optional(), keys: z.array(text).min(1),
   maxWords: z.number().int().positive().optional(), select: z.number().int().min(2).optional(),
   hint: text.optional(), evidence: text.optional(), paragraph: identifier.optional(),
-  explanation: text.optional(), segment: segment.optional(),
+  explanation: text.optional(), segment: segment.optional(), optionText,
 })
 const group = z.object({
   id: identifier, type: z.enum(questionTypes), instructions: text,
   options: z.array(text).min(2).optional(), image: asset.optional(), imageAlt: text.optional(),
+  optionText, optionsTitle: text.optional(), body: z.array(line).optional(),
   questions: z.array(question).min(1),
 })
 const part = z.object({
-  id: identifier, title: text, paragraphs: z.array(z.object({ id: identifier, text })),
+  id: identifier, title: text, subtitle: text.optional(),
+  paragraphs: z.array(z.object({ id: identifier, text, kind: z.enum(['heading', 'note', 'image']).optional(), ...clip })),
   groups: z.array(group).min(1), transcript: z.array(segment).optional(),
 })
 
@@ -35,8 +42,9 @@ export const testSchema = z.object({
   source: text, full: z.boolean(), minutes: z.number().int().min(1).max(180),
   audio: asset.optional(),
   // An answer sheet has no text of its own. Its questions are read from the source PDF, one start page per part or one for all.
+  // `written` means its text was taken from the book, so it can be read without the PDF.
   // For Listening, `starts` holds the second at which each part begins in the recording.
-  sheet: z.object({ volume: z.number().int().positive(), pages: z.array(z.number().int().positive()).min(1), starts: z.array(z.number().nonnegative()).optional() }).optional(),
+  sheet: z.object({ volume: z.number().int().positive(), pages: z.array(z.number().int().positive()).min(1), starts: z.array(z.number().nonnegative()).optional(), written: z.boolean().optional() }).optional(),
   parts: z.array(part).min(1),
 }).superRefine((test, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: 'custom', message })
@@ -84,6 +92,7 @@ export type Question = z.infer<typeof question>
 export type Group = z.infer<typeof group>
 export type QuestionType = Group['type']
 export type Skill = PracticeTest['skill']
+export type Line = z.infer<typeof line>
 export type Answer = string | string[]
 export type Answers = Record<string, Answer>
 export type Mode = 'Exam' | 'Learning'

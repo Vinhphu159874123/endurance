@@ -29,7 +29,8 @@ export function SessionPlan({ plan, close }: { plan: Plan; close: () => void }) 
         // Fetch the book first so that the download does not use up exam time.
         setLoading(true)
         setProblem('')
-        try { await Promise.all([loadSourcePdf(test.sheet.volume), test.audio && loadSourceFile(test.audio)]) }
+        const pictures = test.parts.some(part => [...part.paragraphs, ...part.groups.flatMap(group => group.body ?? [])].some(item => item.kind === 'image'))
+        try { await Promise.all([(!test.sheet.written || pictures) && loadSourcePdf(test.sheet.volume), test.audio && loadSourceFile(test.audio)]) }
         catch { setProblem('The book or recording could not be opened. Check your connection and try again.'); setLoading(false); return }
       }
       begin(test, mode, { ids: rows.map(row => row.q.id), minutes })
