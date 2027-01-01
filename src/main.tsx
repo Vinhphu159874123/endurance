@@ -13,6 +13,7 @@ import type { PracticeTest } from './model'
 import { Library, SessionPlan, type Plan } from './library'
 import { Result, ReviewCenter, VocabularyBank } from './review'
 import { Workspace } from './workspace'
+import { MarkColors } from './book-text'
 import { authLinkError, copyGuestProgress, countGuestRecords, loadAnswerSheets, loadCloudTests, openedRecoveryLink, queueSync, supabase, switchOwner, updatePrefs, useStudy } from './persistence'
 import { Button, Modal, Notice, PageHeading } from './ui'
 
@@ -241,6 +242,7 @@ function Settings({ session, onAccount }: { session: Session | null; onAccount: 
           <label>Theme<select value={prefs.theme} onChange={e => void updatePrefs({ theme: e.target.value as typeof prefs.theme })}><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
           <label>Reading text size · {prefs.textSize}px<input type="range" min={14} max={24} value={prefs.textSize} onChange={e => void updatePrefs({ textSize: Number(e.target.value) })} /></label>
           <label>Passage panel width · {prefs.split}%<input type="range" min={28} max={72} value={prefs.split} onChange={e => void updatePrefs({ split: Number(e.target.value) })} /></label>
+          <div>Highlight color<MarkColors value={prefs.marker} onPick={marker => void updatePrefs({ marker })} /></div>
         </div>
       </section>
       <section className="panel detail-panel">

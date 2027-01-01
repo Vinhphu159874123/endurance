@@ -96,7 +96,7 @@ export type Line = z.infer<typeof line>
 export type Answer = string | string[]
 export type Answers = Record<string, Answer>
 export type Mode = 'Exam' | 'Learning'
-export type Annotation = { part: string; paragraph: string; start: number; end: number; note: string }
+export type Annotation = { part: string; paragraph: string; start: number; end: number; note: string; color?: string }
 export type Review = { notes: string; errors: string[]; repetitions: number; due?: number }
 export type Attempt = {
   id: string; testId: string; mode: Mode; questionIds: string[]; answers: Answers; flags: string[];

@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Cloc
 import { answered, choices, correct, flatten, marks, numberLabel, totalMarks, type Annotation, type Answer, type Attempt, type Group, type PracticeTest, type Question } from './model'
 import { advanceReview, insightRows, reviewQueue } from './insights'
 import { updateAttempt, updatePrefs, updateWord, useStudy } from './persistence'
-import { GroupText, Marked, selectedMarks, type Mark } from './book-text'
+import { GroupText, MarkColors, Marked, selectedMarks, type Mark } from './book-text'
 import { Soundtrack } from './interstellar'
 import { BookPicture } from './pdf-pages'
 import { SheetAudio, SheetSource } from './source-books'
@@ -206,6 +206,8 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   }
 
   // Phones and tablets select text with handles, which send no mouse events.
+  const partId = useRef(active.part.id)
+  partId.current = active.part.id
   const capture = useRef(captureSelection)
   capture.current = captureSelection
   useEffect(() => {
@@ -222,15 +224,36 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
     }
   }, [])
 
-  function saveMark(event: FormEvent) {
-    event.preventDefault()
-    if (!selection) return
-    const added = selection.marks.map(mark => ({ ...mark, note: note.trim() }))
+  // Enter highlights the selected text, unless the key belongs to a field or button.
+  const highlight = useRef(addMarks)
+  highlight.current = addMarks
+  useEffect(() => {
+    const pressed = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.target instanceof Element && event.target.closest('input:not([type=radio], [type=checkbox]), textarea, select, button, a, [role=dialog]')) return
+      const found = columns.current && selectedMarks(columns.current, partId.current)
+      if (!found) return
+      event.preventDefault()
+      highlight.current(found.marks)
+    }
+    document.addEventListener('keydown', pressed)
+    return () => document.removeEventListener('keydown', pressed)
+  }, [])
+
+  function addMarks(marks: Mark[]) {
+    const added = marks.map(mark => ({ ...mark, note: note.trim(), color: prefs.marker }))
     patch(current => ({ ...current, annotations: [...current.annotations.filter(a => !added.some(mark => a.part === mark.part && a.paragraph === mark.paragraph && a.end > mark.start && a.start < mark.end)), ...added] }))
     setSelection(null)
     setNote('')
     window.getSelection()?.removeAllRanges()
     setAnnotationMessage('Highlight saved')
+  }
+
+  function pickColor(color: string) {
+    void updatePrefs({ marker: color })
+    if (!openMark) return
+    patch(current => ({ ...current, annotations: current.annotations.map(a => a.part === openMark.part && a.paragraph === openMark.paragraph && a.start === openMark.start ? { ...a, color } : a) }))
+    setOpenMark({ ...openMark, color })
   }
 
   function saveWord(term: string, context: string) {
@@ -376,14 +399,16 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
       </div>
     </div>}
     <span className="sr-only" aria-live="polite">{annotationMessage}</span>
-    {(selection || openMark) && <form className="selection-bar" onSubmit={saveMark}>
+    {(selection || openMark) && <form className="selection-bar" onSubmit={event => { event.preventDefault(); if (selection) addMarks(selection.marks) }}>
       {selection ? <>
         <span><Highlighter size={16} /> {selection.term.trim().slice(0, 32)}</span>
-        <Button size="small" type="submit">Highlight</Button>
+        <MarkColors value={prefs.marker} onPick={pickColor} />
+        <Button size="small" type="submit">Highlight<kbd aria-hidden="true">Enter</kbd></Button>
         <input aria-label="Annotation note" placeholder="Optional note" value={note} onChange={e => setNote(e.target.value)} />
         {learning && <><Button size="small" variant="outline" type="button" onClick={() => saveWord(selection.term, selection.context)}>Save word</Button><a className="inline-link" href={`https://dictionary.cambridge.org/search/english/direct/?q=${encodeURIComponent(selection.term.trim())}`} target="_blank" rel="noreferrer">Dictionary</a></>}
       </> : openMark && <>
         <span><Highlighter size={16} /> {openMark.note || 'Highlight'}</span>
+        <MarkColors value={openMark.color ?? prefs.marker} onPick={pickColor} />
         <Button size="small" variant="outline" type="button" onClick={() => {
           patch(current => ({ ...current, annotations: current.annotations.filter(a => !(a.part === openMark.part && a.paragraph === openMark.paragraph && a.start === openMark.start)) }))
           setOpenMark(undefined)

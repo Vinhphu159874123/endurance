@@ -495,7 +495,7 @@ button, select, a.button { touch-action: manipulation; }
   .workspace[data-sheet] .audio-desk > * { margin: 0; }
 }
 .workspace-columns { gap: 0; }
-.paragraph mark, [data-paragraph] mark { background: var(--highlight); color: var(--ink); border-radius: 2px; cursor: pointer; }
+.paragraph mark, [data-paragraph] mark { background: color-mix(in srgb, var(--mark, #f2c811) 42%, var(--paper)); color: var(--ink); border-radius: 2px; cursor: pointer; }
 [data-paragraph] mark[data-note] { border-bottom: 2px solid var(--amber); }
 .paragraph[data-plain] { grid-template-columns: minmax(0, 1fr); }
 .passage-subtitle { font-family: var(--serif); font-style: italic; font-size: var(--passage-size); color: var(--muted); max-width: 70ch; }
@@ -568,3 +568,12 @@ select.gap-input { width: auto; min-width: 4.2em; }
   .workspace[data-written] .audio-desk > * { margin: 0; }
   .workspace[data-written] .audio-desk audio { width: auto; flex: 1 1 260px; height: 42px; }
 }
+.mark-colors { display: flex; align-items: center; gap: 6px; }
+.field-stack .mark-colors { margin-top: 8px; }
+.mark-colors button, .mark-colors input { width: 26px; height: 26px; min-height: 0; flex: none; padding: 0; border: 1px solid var(--strong-line); border-radius: 50%; cursor: pointer; }
+.mark-colors input { appearance: none; background: conic-gradient(#f2c811, #4fc36b, #4aa8f0, #a66cf0, #f272a8, #f79433, #f2c811); }
+.mark-colors input::-webkit-color-swatch-wrapper { padding: 5px; }
+.mark-colors input::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.mark-colors [aria-pressed=true], .mark-colors [data-chosen] { outline: 2px solid var(--ink); outline-offset: 1px; }
+.selection-bar kbd { margin-left: 6px; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font: inherit; font-size: .7rem; opacity: .75; }
+@media (pointer: coarse) { .selection-bar kbd { display: none; } .mark-colors button, .mark-colors input { width: 34px; height: 34px; } }

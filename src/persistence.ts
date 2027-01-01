@@ -12,10 +12,26 @@ const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 const authLink = new URLSearchParams(location.hash.slice(1))
 export const openedRecoveryLink = authLink.get('type') === 'recovery' && authLink.has('access_token')
 export const authLinkError = authLink.get('error_description') ?? ''
-export const supabase = url && key ? createClient(url, key) : null
+export const supabase = url && key ? createClient(url, key, { global: { fetch: fetchWithFreshSession } }) : null
 
-export type Preferences = { theme: 'light' | 'dark' | 'system'; textSize: number; split: number; intervals: number[]; reserved: string[]; target: number }
-export const defaults: Preferences = { theme: 'system', textSize: 17, split: 50, intervals: [1, 3, 7, 14], reserved: [], target: 8.5 }
+/** A device with a slow clock keeps using an expired session. When the server rejects it, this gets a new one and tries once more. */
+async function fetchWithFreshSession(input: RequestInfo | URL, init?: RequestInit) {
+  const response = await fetch(input, init)
+  const headers = new Headers(init?.headers)
+  const used = headers.get('Authorization')
+  const address = input instanceof Request ? input.url : String(input)
+  if (!supabase || !used || ![400, 401, 403].includes(response.status) || address.includes('/auth/v1/')) return response
+  const reason = await response.clone().text().catch(() => '')
+  if (!/jwt expired|"?exp\\?"? claim/i.test(reason)) return response
+  const { data: { session } } = await supabase.auth.getSession()
+  const fresh = session && `Bearer ${session.access_token}` !== used ? session : (await supabase.auth.refreshSession()).data.session
+  if (!fresh) return response
+  headers.set('Authorization', `Bearer ${fresh.access_token}`)
+  return fetch(input, { ...init, headers })
+}
+
+export type Preferences = { theme: 'light' | 'dark' | 'system'; textSize: number; split: number; intervals: number[]; reserved: string[]; target: number; marker: string }
+export const defaults: Preferences = { theme: 'system', textSize: 17, split: 50, intervals: [1, 3, 7, 14], reserved: [], target: 8.5, marker: '#f2c811' }
 type Deleted = { deleted: true }
 type Progress = Attempt | Vocabulary | Preferences | Deleted
 type Kind = 'attempt' | 'word' | 'settings'
