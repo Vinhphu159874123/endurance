@@ -111,7 +111,7 @@ button, select, a.button { touch-action: manipulation; }
 .app-nav nav a:hover:not([aria-current='page']) { background: var(--paper); color: var(--ink); }
 .app-nav nav a:nth-child(5) { margin-top: 18px; position: relative; }
 .app-nav nav a:nth-child(5)::before { content: ''; position: absolute; top: -12px; left: 7px; right: 7px; border-top: 1px solid var(--line); }
-.app-nav nav a:last-child { margin-top: 18px; }
+.app-nav nav a[href='#settings'] { margin-top: 18px; }
 .profile { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; }
 .profile button { width: 100%; display: flex; align-items: center; gap: 9px; min-width: 0; text-align: left; border-radius: 7px; padding: 8px 9px; }
 .profile button:hover { background: var(--paper); }
@@ -319,6 +319,15 @@ button, select, a.button { touch-action: manipulation; }
 .restore-form label { flex: 1; }
 .notice { display: flex; align-items: flex-start; gap: 7px; border: 1px solid var(--strong-line); background: var(--soft); border-radius: 6px; padding: 8px 10px; margin-top: 9px; color: var(--ink); font-size: .88rem; }
 .notice svg { flex-shrink: 0; margin-top: 1px; color: var(--accent); }
+.gate-main { padding: 20px 14px; min-height: 100dvh; display: grid; place-items: center; }
+.access-gate { max-width: 485px; width: 100%; padding: 21px; }
+.access-gate > svg { color: var(--accent); margin-bottom: 12px; }
+.access-gate .page-heading { margin-bottom: 8px; }
+.access-gate .page-heading h1 { font-size: 2.05rem; }
+.access-gate > p { color: var(--muted); }
+.access-gate .action-row { margin-top: 14px; }
+.owner-setup { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--line); }
+.owner-setup summary { color: var(--accent); cursor: pointer; }
 
 .review-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 17px 0 10px; }
 .review-heading .library-tabs { margin: 0; }
@@ -368,7 +377,7 @@ button, select, a.button { touch-action: manipulation; }
   .brand img { width: 35px; height: 35px; flex-basis: 35px; }
   .app-nav nav { display: flex; overflow-x: auto; margin-top: 8px; gap: 3px; scrollbar-width: thin; }
   .app-nav nav a { flex: 0 0 auto; min-height: 36px; padding: 4px 7px; gap: 5px; font-size: .82rem; }
-  .app-nav nav a:nth-child(5), .app-nav nav a:last-child { margin-top: 0; }
+  .app-nav nav a:nth-child(5), .app-nav nav a[href='#settings'] { margin-top: 0; }
   .app-nav nav a:nth-child(5)::before { display: none; }
   .app-nav nav a svg { width: 15px; }
   .profile { border: 0; padding: 0; position: absolute; top: 9px; right: 10px; max-width: 49%; }

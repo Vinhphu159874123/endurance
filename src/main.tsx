@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Session } from '@supabase/supabase-js'
-import { BookA, BookOpen, ChartNoAxesCombined, CircleUserRound, ClipboardCheck, FlaskConical, LayoutDashboard, LibraryBig, LogOut, Settings2 } from 'lucide-react'
+import { BookA, BookOpen, ChartNoAxesCombined, CircleUserRound, ClipboardCheck, FlaskConical, LayoutDashboard, LibraryBig, LogOut, Settings2, UsersRound } from 'lucide-react'
 import '@fontsource-variable/atkinson-hyperlegible-next'
 import '@fontsource-variable/source-serif-4'
 import './styles.css'
 import { Dashboard } from './dashboard'
+import { AccessGate, MemberApprovals, useAccess } from './access'
 import type { PracticeTest } from './model'
 import { Library, SessionPlan, type Plan } from './library'
 import { Result, ReviewCenter, VocabularyBank } from './review'
@@ -32,8 +33,12 @@ function App() {
   const [plan, setPlan] = useState<Plan>()
   const [account, setAccount] = useState(false)
   const [session, setSession] = useState<Session | null>(null)
+  const [authReady, setAuthReady] = useState(!supabase)
   const [storageError, setStorageError] = useState('')
   const [page = 'dashboard', id] = route
+  const membership = useAccess(session?.user.id)
+  const blocked = session && membership.access?.status !== 'approved'
+  const activeOwner = session && !blocked ? session.user.id : 'guest'
 
   useEffect(() => {
     const routeChanged = () => { setRoute(routeFromHash()); window.scrollTo(0, 0) }
@@ -41,11 +46,9 @@ function App() {
     window.addEventListener('hashchange', routeChanged)
     window.addEventListener('online', sync)
     window.addEventListener('focus', sync)
-    const load = (owner: string) => void switchOwner(owner).catch(() => setStorageError('Could not open local storage. Check your browser’s site storage settings and reload.'))
-    if (!supabase) load('guest')
     const sub = supabase?.auth.onAuthStateChange((_, updated) => {
       setSession(updated)
-      setTimeout(() => load(updated?.user.id ?? 'guest'), 0)
+      setAuthReady(true)
     })
     return () => {
       sub?.data.subscription.unsubscribe()
@@ -54,6 +57,11 @@ function App() {
       window.removeEventListener('focus', sync)
     }
   }, [])
+
+  useEffect(() => {
+    if (!authReady) return
+    void switchOwner(activeOwner).catch(() => setStorageError('Could not open local storage. Check your browser’s site storage settings and reload.'))
+  }, [authReady, activeOwner])
 
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
@@ -65,14 +73,15 @@ function App() {
 
   const attempt = attempts.find(a => a.id === id)
   const test = tests.find(t => t.id === attempt?.testId)
-  const active = attempt && test && ((page === 'attempt' && !attempt.submitted) || (page === 'blind' && attempt.blind && !attempt.blind.submitted && !attempt.revealed))
+  const active = authReady && !blocked && owner === activeOwner && attempt && test && ((page === 'attempt' && !attempt.submitted) || (page === 'blind' && attempt.blind && !attempt.blind.submitted && !attempt.revealed))
   const start = (test: PracticeTest, mode: AttemptMode, type?: Plan['type']) => setPlan({ test, mode, type })
   return <>
     <a className="skip-link" href="#main-content" onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus() }}>Skip to content</a>
-    {!active && <aside className="app-nav">
+    {!active && !blocked && <aside className="app-nav">
       <a href="#dashboard" className="brand"><img src={logo} width="40" height="40" alt="" /><span><strong>Margin</strong><small>IELTS practice</small></span></a>
       <nav aria-label="Main navigation">
         {navigation.map(({ id, title, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={id === page || (id === 'review' && page === 'result') ? 'page' : undefined}><Icon size={18} strokeWidth={1.8} /><span>{title}</span></a>)}
+        {membership.access?.is_admin && <a href="#approvals" aria-current={page === 'approvals' ? 'page' : undefined}><UsersRound size={18} strokeWidth={1.8} /> Account approvals</a>}
       </nav>
       <div className="profile">
         <button type="button" onClick={() => setAccount(true)}>
@@ -81,8 +90,9 @@ function App() {
         </button>
       </div>
     </aside>}
-    <main id="main-content" tabIndex={-1} className={active ? 'focused-main' : 'app-main'}>
-      {storageError ? <Notice>{storageError}</Notice> : !ready ? <p className="loading" role="status">Opening your workspace…</p>
+    <main id="main-content" tabIndex={-1} className={blocked ? 'gate-main' : active ? 'focused-main' : 'app-main'}>
+      {blocked ? <AccessGate access={membership.access} email={session.user.email} error={membership.error} refresh={membership.refresh} />
+        : storageError ? <Notice>{storageError}</Notice> : !authReady || !ready || owner !== activeOwner ? <p className="loading" role="status">Opening your workspace…</p>
         : active && test ? <Workspace key={`${owner}/${page}/${attempt.id}`} test={test} attempt={attempt} blind={page === 'blind'} />
           : page === 'dashboard' ? <Dashboard onStart={start} />
             : page === 'analytics' ? <Dashboard key="analytics" onStart={start} verbose />
@@ -90,11 +100,12 @@ function App() {
                 : page === 'review' ? <ReviewCenter onPlan={setPlan} />
                   : page === 'vocabulary' ? <VocabularyBank />
                     : page === 'settings' ? <Settings session={session} onAccount={() => setAccount(true)} />
+                      : page === 'approvals' && membership.access?.is_admin ? <MemberApprovals />
                       : attempt && test && attempt.submitted ? <Result test={test} attempt={attempt} onPlan={setPlan} />
                         : <><PageHeading title="Session unavailable" subtitle="Open the test library or sign in to the account that owns this session." /><Button asChild><a href="#library">Test library</a></Button></>}
     </main>
-    {plan && <SessionPlan key={`${plan.test.id}/${plan.mode}`} plan={plan} close={() => setPlan(undefined)} />}
-    {account && <Account session={session} close={() => setAccount(false)} />}
+    {plan && !blocked && <SessionPlan key={`${plan.test.id}/${plan.mode}`} plan={plan} close={() => setPlan(undefined)} />}
+    {account && !blocked && <Account session={session} close={() => setAccount(false)} />}
   </>
 }
 type AttemptMode = Plan['mode']
@@ -124,7 +135,7 @@ function Account({ session, close }: { session: Session | null; close: () => voi
       setBusy(false)
     }
   }
-  return <Modal title={session ? 'Your account' : create ? 'Create an account' : 'Sign in'} description={session ? session.user.email ?? 'Signed in' : 'Use an email address and password to sync your progress across devices.'} open onChange={open => { if (!open) close() }}>
+  return <Modal title={session ? 'Your account' : create ? 'Request an account' : 'Sign in'} description={session ? session.user.email ?? 'Signed in' : create ? 'The study owner will review your account request.' : 'Use your approved account to sync progress across devices.'} open onChange={open => { if (!open) close() }}>
     {session ? <div className="dialog-actions"><Button variant="outline" disabled={busy} onClick={async () => {
       setBusy(true)
       const result = await supabase?.auth.signOut({ scope: 'local' })

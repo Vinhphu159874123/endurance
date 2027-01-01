@@ -15,10 +15,13 @@ Guest progress and imported material are saved in this browser’s IndexedDB. `n
 
 ## Enable per-user accounts
 
-1. Create or select a Supabase project. Run [the migration](supabase/migrations/20270101000000_study.sql) once in its SQL Editor or apply it through the Supabase CLI.
+1. Create or select a Supabase project. Run the [progress migration](supabase/migrations/20270101000000_study.sql) and then the [approval migration](supabase/migrations/20270101000100_study_approval.sql) using the SQL Editor or Supabase CLI.
 2. Copy `.env.example` to `.env.local`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from the project’s Connect dialog. Restart Vite.
 3. In Supabase Auth, enable email and password sign-in. Set the production Site URL and allow the exact local and production app URLs as redirect URLs, including the GitHub Pages project path and trailing slash when applicable. Configure custom SMTP if users outside your Supabase team need confirmation emails. [Supabase email delivery](https://supabase.com/docs/guides/auth/auth-smtp)
-4. Create a separate account for each learner. Signed-in snapshots sync per attempt or vocabulary entry. If the same record is edited on two devices, the newer revision wins. Guest and signed-in workspaces have separate progress.
+4. For a manually approved workspace, turn off Confirm email in **Authentication → Sign In / Providers**. Run `npm run owner:setup` and run the resulting `private/owner-setup.sql` once. Create your account and enter the code from `private/owner-setup.txt` under **Owner setup** on the approval screen. Keep the text file private. The code expires when used.
+5. Ask your friend to create their own account. Open **Account approvals** as owner and approve the request after checking who submitted it. Your friend can use **Check status** to open their workspace.
+
+Signed-in snapshots sync per attempt or vocabulary entry. If the same record is edited on two devices, the newer revision wins. Guest and signed-in workspaces have separate progress.
 
 Row-level security restricts progress and the private Storage bucket to each account. The browser uses the publishable key. For an authorized personal copy across devices, choose **Keep a private cloud copy** on import, then use the same test ID in **Restore a private test** on the second device. Imported media is cached on each device as it is opened.
 
