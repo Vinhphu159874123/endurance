@@ -5,6 +5,7 @@ import { advanceReview, insightRows, reviewQueue } from './insights'
 import { updateAttempt, updatePrefs, updateWord, useStudy } from './persistence'
 import { GroupText, MarkColors, Marked, selectedMarks, type Mark } from './book-text'
 import { Soundtrack } from './interstellar'
+import { ThemeToggle } from './theme'
 import { BookPicture } from './pdf-pages'
 import { SheetAudio, SheetSource } from './source-books'
 import { Button, Modal, Notice, QuestionImage, useMedia } from './ui'
@@ -312,6 +313,7 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
         {!scanned && <label>Text size <input aria-label="Reading text size" type="range" min="14" max="26" value={prefs.textSize} onChange={e => void updatePrefs({ textSize: Number(e.target.value) })} /></label>}
         {written && <Button size="small" variant="outline" onClick={() => setBookPage(true)}><BookOpen size={15} /> Book page</Button>}
         {test.skill === 'Reading' && <Soundtrack />}
+        <ThemeToggle />
       </div>
       {remaining !== undefined && <div className="timer" data-urgent={remaining < 300} aria-label="Time remaining"><Clock3 size={16} />{timeText(remaining)}</div>}
       <Button variant="outline" disabled={!available} onClick={() => setConfirm(true)}>{blind ? 'Submit revision' : 'Submit session'}</Button>

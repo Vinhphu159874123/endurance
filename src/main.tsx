@@ -14,6 +14,7 @@ import { Library, SessionPlan, type Plan } from './library'
 import { Result, ReviewCenter, VocabularyBank } from './review'
 import { Workspace } from './workspace'
 import { MarkColors } from './book-text'
+import { ThemeToggle, useTheme } from './theme'
 import { authLinkError, copyGuestProgress, countGuestRecords, loadAnswerSheets, loadCloudTests, openedRecoveryLink, queueSync, supabase, switchOwner, updatePrefs, useStudy } from './persistence'
 import { Button, Modal, Notice, PageHeading } from './ui'
 
@@ -74,13 +75,7 @@ function App() {
     void switchOwner(activeOwner).catch(() => setStorageError('Could not open local storage. Check your browser’s site storage settings and reload.'))
   }, [authReady, activeOwner])
 
-  useEffect(() => {
-    const media = matchMedia('(prefers-color-scheme: dark)')
-    const setTheme = () => { document.documentElement.dataset.theme = prefs.theme === 'system' ? media.matches ? 'dark' : 'light' : prefs.theme }
-    setTheme()
-    media.addEventListener('change', setTheme)
-    return () => media.removeEventListener('change', setTheme)
-  }, [prefs.theme])
+  useTheme()
 
   const attempt = attempts.find(a => a.id === id)
   const test = tests.find(t => t.id === attempt?.testId)
@@ -99,6 +94,7 @@ function App() {
           <CircleUserRound size={21} strokeWidth={1.6} />
           <span><strong>{session?.user.email ?? 'Guest workspace'}</strong><small>{session ? status || 'Signed in' : supabase ? 'Sign in to sync' : 'Saved on this device'}</small></span>
         </button>
+        <ThemeToggle />
       </div>
     </aside>}
     <main id="main-content" tabIndex={-1} className={blocked ? 'gate-main' : active ? 'focused-main' : 'app-main'}>
@@ -274,6 +270,18 @@ function Settings({ session, onAccount }: { session: Session | null; onAccount: 
       </section>
     </div>
   </>
+}
+
+// The saved offline copy opens first. When a newer version has been saved, show it, but never reload during a test.
+if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+  let waiting = false
+  const show = () => { if (waiting && !/^#(attempt|blind)\//.test(location.hash)) location.reload() }
+  navigator.serviceWorker.addEventListener('controllerchange', () => { waiting = true; show() })
+  window.addEventListener('hashchange', show)
+  // Phones keep a tab open for days, so look again whenever it comes back.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void navigator.serviceWorker.getRegistration().then(found => found?.update()).catch(() => {})
+  })
 }
 
 createRoot(document.getElementById('root')!).render(<App />)
