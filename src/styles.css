@@ -31,21 +31,21 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  color: #e9efe5;
-  background: #171d19;
-  --page: #171d19;
-  --paper: #202922;
-  --rail: #1c241e;
-  --soft: #25322a;
-  --line: #37483b;
-  --strong-line: #4a6050;
-  --ink: #e9efe5;
-  --muted: #b1c1b4;
+  color: #ededed;
+  background: #161616;
+  --page: #161616;
+  --paper: #1f1f1f;
+  --rail: #1b1b1b;
+  --soft: #282828;
+  --line: #3a3a3a;
+  --strong-line: #525252;
+  --ink: #ededed;
+  --muted: #b8b8b8;
   --accent: #a0ceaf;
   --button: #b9dcbd;
   --button-hover: #a4cca9;
   --on-button: #152b1e;
-  --tint: #304638;
+  --tint: #2e3a33;
   --green: #8ec49d;
   --amber: #edbe82;
   --red: #efa59c;
@@ -457,12 +457,33 @@ button, select, a.button { touch-action: manipulation; }
 .soundtrack { position: fixed; z-index: 4; left: 40px; top: max(8px, calc(100dvh - 430px)); max-width: calc(100vw - 16px); border: 1px solid var(--strong-line); border-radius: 10px; overflow: hidden; background: var(--paper); box-shadow: 0 12px 34px rgb(12 22 15 / 22%); }
 .soundtrack header { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 2px 10px; font-size: .79rem; color: var(--muted); cursor: grab; touch-action: none; user-select: none; }
 .soundtrack header:active { cursor: grabbing; }
-.soundtrack header span { display: flex; align-items: center; gap: 7px; }
+.soundtrack header span { display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.soundtrack header svg, .soundtrack header div { flex: none; }
 .soundtrack iframe { display: block; width: 100%; border: 0; }
 .soundtrack[data-hidden] { opacity: 0; pointer-events: none; }
 .soundtrack header div { display: flex; }
-.soundtrack-resize { position: absolute; right: 0; bottom: 0; width: 24px; height: 24px; padding: 0; border: 0; background: linear-gradient(135deg, transparent 50%, var(--strong-line) 50% 58%, transparent 58% 68%, var(--strong-line) 68% 76%, transparent 76%); cursor: nwse-resize; touch-action: none; }
-.soundtrack-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 26px 10px 10px; font-size: .76rem; color: var(--muted); }
+.soundtrack-frame { overflow: hidden; }
+.soundtrack[data-dragging] iframe { pointer-events: none; }
+.soundtrack-frame iframe { transform-origin: 0 0; }
+.soundtrack-edge { position: absolute; z-index: 1; padding: 0; border: 0; background: none; touch-action: none; }
+.soundtrack-edge[data-edge=top], .soundtrack-edge[data-edge=bottom] { left: 12px; right: 12px; height: 7px; cursor: ns-resize; }
+.soundtrack-edge[data-edge=left], .soundtrack-edge[data-edge=right] { top: 12px; bottom: 12px; width: 7px; cursor: ew-resize; }
+.soundtrack-edge[data-edge*='-'] { width: 14px; height: 14px; cursor: nwse-resize; }
+.soundtrack-edge[data-edge=top-right], .soundtrack-edge[data-edge=bottom-left] { cursor: nesw-resize; }
+.soundtrack-edge[data-edge^=top] { top: 0; }
+.soundtrack-edge[data-edge^=bottom] { bottom: 0; }
+.soundtrack-edge[data-edge$=left] { left: 0; }
+.soundtrack-edge[data-edge$=right] { right: 0; }
+.soundtrack-edge[data-edge=bottom-right] { width: 20px; height: 20px; min-height: 0; background: linear-gradient(135deg, transparent 50%, var(--strong-line) 50% 58%, transparent 58% 68%, var(--strong-line) 68% 76%, transparent 76%); }
+.soundtrack[data-slim] .soundtrack-note { display: none; }
+.soundtrack[data-slim] .soundtrack-frame { margin: 0 7px 7px; }
+.soundtrack[data-slim] .soundtrack-edge[data-edge=bottom-right] { width: 12px; height: 12px; }
+.soundtrack[data-slim] header { padding-block: 0; font-size: .72rem; }
+.soundtrack[data-slim] header button { width: 26px; height: 26px; min-height: 0; }
+@media (pointer: coarse) { .soundtrack-edge[data-edge=top], .soundtrack-edge[data-edge=bottom] { height: 12px; } .soundtrack-edge[data-edge=left], .soundtrack-edge[data-edge=right] { width: 12px; } .soundtrack-edge[data-edge*='-'] { width: 24px; height: 24px; } }
+.soundtrack-note summary { cursor: pointer; }
+.soundtrack-note p { margin: 6px 0; }
+.soundtrack-note { padding: 8px 26px 10px 10px; font-size: .76rem; color: var(--muted); }
 .app-footer { display: flex; align-items: flex-start; gap: 14px; margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: .87rem; }
 .app-footer p + p { margin-top: 4px; }
 .app-footer-title { font-family: var(--display); font-size: .95rem; letter-spacing: .13em; text-transform: uppercase; color: var(--ink); }
