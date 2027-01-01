@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Minus, X } from 'lucide-react'
 import { Button } from './ui'
 
@@ -15,24 +15,6 @@ export function Tars({ size = 22 }: { size?: number }) {
 
 // The label blocks its soundtrack from YouTube players on other sites, so this uses Spotify. It is contacted only after the player is opened.
 const soundtrack = 'https://open.spotify.com/embed/album/3B61kSKTxlY36cYgzvf3cP'
-
-/** Plays the learner's own music files in a loop. They never leave this device. */
-function OwnMusic() {
-  const [files, setFiles] = useState<File[]>([])
-  const [track, setTrack] = useState(0)
-  const [src, setSrc] = useState('')
-  const file = files[track]
-  useEffect(() => {
-    if (!file) return
-    const link = URL.createObjectURL(file)
-    setSrc(link)
-    return () => URL.revokeObjectURL(link)
-  }, [file])
-  return <div className="own-music">
-    {src && <audio src={src} controls autoPlay loop={files.length === 1} onEnded={() => setTrack((track + 1) % files.length)} />}
-    <label>{src ? file.name : 'Spotify plays previews unless you are signed in. Or play your own files:'}<input type="file" accept="audio/*" multiple onChange={event => { setFiles([...event.target.files ?? []]); setTrack(0) }} /></label>
-  </div>
-}
 
 export function Soundtrack() {
   const [open, setOpen] = useState(false)
@@ -95,8 +77,8 @@ export function Soundtrack() {
           <Button size="icon" variant="quiet" aria-label="Stop music and close" title="Stop and close" onClick={() => setOpen(false)}><X size={15} /></Button>
         </div>
       </header>
-      <iframe style={{ height }} src={soundtrack} title="Interstellar soundtrack on Spotify" allow="autoplay; encrypted-media" referrerPolicy="strict-origin-when-cross-origin" />
-      <OwnMusic />
+      <iframe style={{ height }} src={soundtrack} title="Interstellar soundtrack on Spotify" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" />
+      <p className="soundtrack-note">Only previews? <a className="inline-link" href={soundtrack.replace('/embed', '')} target="_blank" rel="noreferrer">Log in to Spotify</a>, then close and reopen this player.</p>
       <button type="button" className="soundtrack-resize" aria-label="Resize the player with the arrow keys" title="Drag to resize" {...drag(resize)} />
     </section>}
   </>
