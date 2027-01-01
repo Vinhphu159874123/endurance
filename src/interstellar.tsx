@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { Minus, X } from 'lucide-react'
 import { Button } from './ui'
 
 /** A four-slab robot in the spirit of TARS. The outer slabs step forward when its button is hovered. */
@@ -36,6 +36,10 @@ function OwnMusic() {
 
 export function Soundtrack() {
   const [open, setOpen] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  const [size, setSize] = useState({ width: 300, height: 152 })
+  // Spotify draws its player at these heights and leaves the rest of a taller frame empty.
+  const height = size.height >= 250 ? Math.max(352, size.height) : size.height >= 115 ? 152 : 80
   const [shift, setShift] = useState({ x: 0, y: 0 })
   const panel = useRef<HTMLElement>(null)
   const grab = useRef<{ x: number; y: number } | undefined>(undefined)
@@ -47,31 +51,53 @@ export function Soundtrack() {
     setShift(({ x, y }) => ({ x: x + inside(dx, box.left, box.right, innerWidth), y: y + inside(dy, box.top, box.bottom, innerHeight) }))
   }
 
+  function resize(dx: number, dy: number) {
+    const box = panel.current?.getBoundingClientRect()
+    if (!box) return
+    const width = Math.max(240, Math.min(size.width + dx, innerWidth - 8 - box.left))
+    setSize({ width, height: Math.max(80, Math.min(size.height + dy, height + innerHeight - 8 - box.bottom)) })
+  }
+
+  const drag = (apply: (dx: number, dy: number) => void) => ({
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      if (e.target !== e.currentTarget && (e.target as HTMLElement).closest('button')) return
+      e.currentTarget.setPointerCapture(e.pointerId)
+      grab.current = { x: e.clientX, y: e.clientY }
+    },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => {
+      if (!grab.current) return
+      apply(e.clientX - grab.current.x, e.clientY - grab.current.y)
+      grab.current = { x: e.clientX, y: e.clientY }
+    },
+    onPointerUp: () => { grab.current = undefined },
+    onPointerCancel: () => { grab.current = undefined },
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key]
+      if (step && e.target === e.currentTarget) { e.preventDefault(); apply(step[0], step[1]) }
+    },
+  })
+
+  function toggle() {
+    if (open) { setHidden(!hidden); return }
+    setOpen(true)
+    setHidden(false)
+    setShift({ x: 0, y: 0 })
+  }
+
   return <>
-    <Button className="soundtrack-toggle" size="small" variant="outline" aria-expanded={open} onClick={() => { setOpen(!open); setShift({ x: 0, y: 0 }) }}><Tars size={17} /> {open ? 'Stop music' : 'Play music'}</Button>
-    {open && <section ref={panel} className="soundtrack" aria-label="Interstellar soundtrack" style={{ translate: `${shift.x}px ${shift.y}px` }}>
+    <Button className="soundtrack-toggle" size="small" variant="outline" aria-expanded={open && !hidden} onClick={toggle}><Tars size={17} /> {!open ? 'Play music' : hidden ? 'Show music' : 'Hide music'}</Button>
+    {open && <section ref={panel} className="soundtrack" aria-label="Interstellar soundtrack" data-hidden={hidden || undefined} inert={hidden} style={{ translate: `${shift.x}px ${shift.y}px`, width: size.width }}>
       <header tabIndex={0} role="group" aria-label="Move the player with the arrow keys"
-        onPointerDown={e => {
-          if ((e.target as HTMLElement).closest('button')) return
-          e.currentTarget.setPointerCapture(e.pointerId)
-          grab.current = { x: e.clientX, y: e.clientY }
-        }}
-        onPointerMove={e => {
-          if (!grab.current) return
-          move(e.clientX - grab.current.x, e.clientY - grab.current.y)
-          grab.current = { x: e.clientX, y: e.clientY }
-        }}
-        onPointerUp={() => { grab.current = undefined }}
-        onPointerCancel={() => { grab.current = undefined }}
-        onKeyDown={e => {
-          const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key]
-          if (step && e.target === e.currentTarget) { e.preventDefault(); move(step[0], step[1]) }
-        }}>
+        {...drag(move)}>
         <span><Tars size={16} /> Interstellar · Hans Zimmer</span>
-        <Button size="icon" variant="quiet" aria-label="Stop music and close" onClick={() => setOpen(false)}><X size={15} /></Button>
+        <div>
+          <Button size="icon" variant="quiet" aria-label="Hide the player and keep playing" title="Hide, keep playing" onClick={() => setHidden(true)}><Minus size={15} /></Button>
+          <Button size="icon" variant="quiet" aria-label="Stop music and close" title="Stop and close" onClick={() => setOpen(false)}><X size={15} /></Button>
+        </div>
       </header>
-      <iframe src={soundtrack} title="Interstellar soundtrack on Spotify" allow="autoplay; encrypted-media" referrerPolicy="strict-origin-when-cross-origin" />
+      <iframe style={{ height }} src={soundtrack} title="Interstellar soundtrack on Spotify" allow="autoplay; encrypted-media" referrerPolicy="strict-origin-when-cross-origin" />
       <OwnMusic />
+      <button type="button" className="soundtrack-resize" aria-label="Resize the player with the arrow keys" title="Drag to resize" {...drag(resize)} />
     </section>}
   </>
 }

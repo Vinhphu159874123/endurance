@@ -6,14 +6,6 @@ import { insightRows, nextTip, reviewQueue, weaknesses } from './insights'
 import { useStudy } from './persistence'
 import { Button, PageHeading } from './ui'
 
-const samples = [
-  { name: 'Sentence Completion', accuracy: 95 },
-  { name: 'True / False / Not Given', accuracy: 92 },
-  { name: 'Multiple Choice', accuracy: 85 },
-  { name: 'Matching Information', accuracy: 72 },
-  { name: 'Matching Headings', accuracy: 58 },
-] satisfies { name: QuestionType; accuracy: number }[]
-
 const pct = (n: number) => `${Math.round(n)}%`
 type OnStart = (test: PracticeTest, mode: 'Exam' | 'Learning', type?: QuestionType) => void
 
@@ -22,14 +14,12 @@ export function Dashboard({ onStart, verbose = false, showSignIn = false }: { on
   const [skill, setSkill] = useState<Skill>('Reading')
   const scores = useMemo(() => insightRows(attempts, tests), [attempts, tests])
   const skillScores = scores.filter(score => score.test.skill === skill)
-  const actual = weaknesses(scores, skill)
-  const illustrative = !verbose && !actual.length && skill === 'Reading'
-  const metrics = illustrative ? samples : actual
+  const metrics = weaknesses(scores, skill)
   const open = tests.filter(test => test.skill === skill && !prefs.reserved.includes(test.id) && !prefs.reserved.includes(`book-${test.book}`))
   const practice = open[0]
   const weakness = [...metrics].reverse().find(row => row.accuracy < 100)
   const target = weakness && open.find(test => test.parts.some(part => part.groups.some(g => g.type === weakness.name)))
-  const accuracy = actual.length ? actual.reduce((sum, row) => sum + row.right, 0) / actual.reduce((sum, row) => sum + row.total, 0) * 100 : null
+  const accuracy = metrics.length ? metrics.reduce((sum, row) => sum + row.right, 0) / metrics.reduce((sum, row) => sum + row.total, 0) * 100 : null
   const attemptsWithBand = skillScores.filter(s => s.estimated != null && s.unseen)
   const latest = attemptsWithBand.at(-1)?.estimated ?? null
   const dueQuestions = [...reviewQueue(scores, prefs.intervals).values()].filter(entry => entry.due <= Date.now()).length
@@ -61,9 +51,8 @@ export function Dashboard({ onStart, verbose = false, showSignIn = false }: { on
           </div>
         </header>
         <div className="metrics">
-          <div><span>{skill} accuracy</span><strong>{illustrative ? '82.5%' : accuracy == null ? '—' : pct(accuracy)}</strong></div>
-          <div><span>Estimated band</span><strong>{illustrative ? '7.5' : latest?.toFixed(1) ?? '—'}</strong></div>
-          {illustrative && <span className="sample-label">Sample data</span>}
+          <div><span>{skill} accuracy</span><strong>{accuracy == null ? '—' : pct(accuracy)}</strong></div>
+          <div><span>Estimated band</span><strong>{latest?.toFixed(1) ?? '—'}</strong></div>
         </div>
         <div className="weakness-body">
           <h3>Accuracy by question type</h3>
@@ -77,7 +66,7 @@ export function Dashboard({ onStart, verbose = false, showSignIn = false }: { on
         <section className="panel recommendation">
           <div className="section-heading"><Focus size={19} /><h2>What to practise</h2></div>
           {weakness ? <>
-            <div className="focus-score"><ArrowDownRight size={16} /> {pct(weakness.accuracy)} accuracy {illustrative && <span>· sample</span>}</div>
+            <div className="focus-score"><ArrowDownRight size={16} /> {pct(weakness.accuracy)} accuracy</div>
             <h3>{weakness.name}</h3>
             <p>{nextTip(weakness.name)}</p>
             {target && <Button variant="outline" onClick={() => onStart(target, 'Learning', weakness.name)}>Practise this type <ArrowRight size={16} /></Button>}
