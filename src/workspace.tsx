@@ -41,7 +41,7 @@ export function begin(test: PracticeTest, mode: Attempt['mode'], options: { ids?
   const attempt: Attempt = {
     id: crypto.randomUUID(), testId: test.id, mode, questionIds: questions.map(row => row.q.id),
     focus: questions[0].q.id, answers: {}, flags: [], started,
-    deadline: options.minutes && !(mode === 'Exam' && test.skill === 'Listening' && !test.sheet) ? started + options.minutes * 60_000 : undefined,
+    deadline: options.minutes && !(mode === 'Exam' && test.audio) ? started + options.minutes * 60_000 : undefined,
     assisted: {}, confidence: {}, seconds: {}, annotations: [], summaries: {}, reviews: {},
   }
   void updateAttempt(attempt)
@@ -72,7 +72,7 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   const answers = blind ? attempt.blind?.answers ?? {} : attempt.answers
   const learning = !blind && attempt.mode === 'Learning'
   const { sheet } = test
-  const examAudio = test.skill === 'Listening' && !blind && !learning && !sheet
+  const examAudio = Boolean(test.audio) && !blind && !learning
   const twoPanels = test.skill === 'Reading' || Boolean(sheet)
   const partName = test.skill === 'Reading' ? 'Passage' : 'Part'
   const available = !(examAudio && !attempt.audioStarted)
@@ -252,8 +252,8 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
       </div>
       {twoPanels && <div className="workspace-adjust">{!sheet && <label>Text size <input aria-label="Reading text size" type="range" min="14" max="24" value={prefs.textSize} onChange={e => void updatePrefs({ textSize: Number(e.target.value) })} /></label>}<label className="split-setting">Panel width <input aria-label="Passage panel width" type="range" min="34" max="66" value={prefs.split} onChange={e => void updatePrefs({ split: Number(e.target.value) })} /></label></div>}
     </div>
-    {sheet && test.skill === 'Listening' && !blind && <SheetAudio />}
-    {test.skill === 'Listening' && !sheet && (examAudio || learning) && <AudioDesk test={test} attempt={attempt} exam={examAudio} transcript={active.part.transcript ?? []} cue={cue} onWord={saveWord}
+    {test.skill === 'Listening' && !test.audio && !blind && <SheetAudio />}
+    {test.audio && (examAudio || learning) && <AudioDesk start={sheet?.starts?.[test.parts.indexOf(active.part)]} test={test} attempt={attempt} exam={examAudio} transcript={active.part.transcript ?? []} cue={cue} onWord={saveWord}
       onStart={() => patch(current => {
         const start = Date.now()
         return { ...current, audioStarted: start, deadline: start + test.minutes * 60_000 }
@@ -349,8 +349,8 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   </div>
 }
 
-function AudioDesk({ test, attempt, exam, transcript, cue, onStart, onWord }: {
-  test: PracticeTest; attempt: Attempt; exam: boolean; transcript: NonNullable<PracticeTest['parts'][number]['transcript']>;
+function AudioDesk({ test, attempt, exam, transcript, cue, start, onStart, onWord }: {
+  start?: number; test: PracticeTest; attempt: Attempt; exam: boolean; transcript: NonNullable<PracticeTest['parts'][number]['transcript']>;
   cue?: { start: number; end: number; text: string }; onStart: () => void; onWord: (term: string, context: string) => void;
 }) {
   const media = useMedia(test.id, test.audio)
@@ -395,6 +395,10 @@ function AudioDesk({ test, attempt, exam, transcript, cue, onStart, onWord }: {
   useEffect(() => {
     if (cue && !exam) playSegment(cue.start, cue.end)
   }, [cue, exam])
+  // Opening another part of an answer sheet moves the recording to it.
+  useEffect(() => {
+    if (audio.current && !exam && start !== undefined) { segment.current = undefined; audio.current.currentTime = start }
+  }, [start, exam, media.src])
   useEffect(() => {
     if (audio.current && !exam) audio.current.playbackRate = Number(speed)
   }, [speed, exam, media.src])

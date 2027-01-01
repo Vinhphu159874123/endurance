@@ -257,19 +257,20 @@ export async function uploadAnswerSheets(file: File) {
   return length
 }
 
-/** Downloads a source book once, then opens the copy kept on this device. */
-export async function loadSourcePdf(volume: number) {
+/** Downloads a source book or recording once, then opens the copy kept on this device. */
+export async function loadSourceFile(name: string) {
   const { owner } = useStudy.getState()
-  const name = `cambridge-${volume}.pdf`
   const saved = await db.media.get([owner, 'cambridge', name])
   if (saved) return saved.file
-  if (!supabase || owner === 'guest') throw new Error('Sign in to open this book.')
+  if (!supabase || owner === 'guest') throw new Error('Sign in to open this file.')
   const { data, error } = await supabase.storage.from(sourceBucket).download(name)
   if (error) throw error
-  // A full disk should not stop the book from opening.
+  // A full disk should not stop the file from opening.
   await db.media.put({ owner, testId: 'cambridge', name, file: data }).catch(() => {})
   return data
 }
+
+export const loadSourcePdf = (volume: number) => loadSourceFile(`cambridge-${volume}.pdf`)
 
 export async function deleteMaterial(id: string) {
   const { owner } = useStudy.getState()
@@ -383,6 +384,7 @@ export async function restoreMaterial(id: string, parse: (raw: unknown) => Pract
 
 export async function resolveMedia(owner: string, testId: string, name: string) {
   if (originalTests.some(t => t.id === testId)) return new URL(name, new URL(import.meta.env.BASE_URL, location.href)).href
+  if (useStudy.getState().tests.find(t => t.id === testId)?.sheet) return URL.createObjectURL(await loadSourceFile(name))
   const local = await db.media.get([owner, testId, name])
   if (local) return URL.createObjectURL(local.file)
   const material = await db.materials.get([owner, testId])

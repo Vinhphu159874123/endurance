@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, Clock3, Download, Headphones, Search, Trash2, Upload } from 'lucide-react'
 import { catalog, catalogSource, flatten, questionTypes, testSchema, totalMarks, type Attempt, type PracticeTest, type QuestionType } from './model'
 import { originalTests } from './practice-data'
-import { deleteMaterial, loadSourcePdf, restoreMaterial, saveMaterial, updatePrefs, uploadAnswerSheets, useStudy } from './persistence'
+import { deleteMaterial, loadSourceFile, loadSourcePdf, restoreMaterial, saveMaterial, updatePrefs, uploadAnswerSheets, useStudy } from './persistence'
 import { insightRows } from './insights'
 import { BookSource, useSourceBooks } from './source-books'
 import { Button, ConfirmDelete, Modal, Notice, PageHeading } from './ui'
@@ -29,8 +29,8 @@ export function SessionPlan({ plan, close }: { plan: Plan; close: () => void }) 
         // Fetch the book first so that the download does not use up exam time.
         setLoading(true)
         setProblem('')
-        try { await loadSourcePdf(test.sheet.volume) }
-        catch { setProblem('The book could not be opened. Check your connection and try again.'); setLoading(false); return }
+        try { await Promise.all([loadSourcePdf(test.sheet.volume), test.audio && loadSourceFile(test.audio)]) }
+        catch { setProblem('The book or recording could not be opened. Check your connection and try again.'); setLoading(false); return }
       }
       begin(test, mode, { ids: rows.map(row => row.q.id), minutes })
       close()
@@ -43,7 +43,7 @@ export function SessionPlan({ plan, close }: { plan: Plan; close: () => void }) 
       </>}
       <p className="plan-summary"><Clock3 size={16} /> {totalMarks(rows)} questions · {minutes ? `${minutes} min` : 'Untimed'}</p>
       {problem && <Notice>{problem}</Notice>}
-      <div className="dialog-actions"><Button type="button" variant="outline" onClick={close}>Cancel</Button><Button disabled={loading || !rows.length || (timing === 'custom' && !custom)} type="submit">{loading ? 'Loading PDF…' : `Begin ${mode === 'Exam' ? 'exam' : 'practice'}`} <ArrowRight size={16} /></Button></div>
+      <div className="dialog-actions"><Button type="button" variant="outline" onClick={close}>Cancel</Button><Button disabled={loading || !rows.length || (timing === 'custom' && !custom)} type="submit">{loading ? test.audio ? 'Loading book and audio…' : 'Loading PDF…' : `Begin ${mode === 'Exam' ? 'exam' : 'practice'}`} <ArrowRight size={16} /></Button></div>
     </form>
   </Modal>
 }

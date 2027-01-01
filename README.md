@@ -48,7 +48,9 @@ The PDF extractor preserves page boundaries and flags pages with no embedded tex
 
 An answer sheet shows the source PDF next to 40 answer boxes with a timer, then scores the attempt and adds it to Performance. The owner opens **Test library → Cambridge catalog → Answer keys for every member** and selects the answer key JSON (format `margin-answers-1`, described in [src/answer-sheets.ts](src/answer-sheets.ts)). It is stored in the private `study-source-books` bucket, so no migration is needed. Keep the file under `private/`.
 
-The first session from a volume downloads its PDF and keeps a copy on the device. For Listening, each person selects a recording from their own device. Some phone browsers cannot show a PDF inside a page; use **Open in new tab** there.
+The first session from a volume downloads its PDF and keeps a copy on the device. Some phone browsers cannot show a PDF inside a page; use **Open in new tab** there.
+
+A Listening sheet can also play its recording. Run [20270101000400_allow_source_recordings.sql](supabase/migrations/20270101000400_allow_source_recordings.sql), upload the recording to `study-source-books` as `cambridge-<volume>-<test>.m4a`, and add `"audio": [0, 448, 854, 1281]` to that test in the answer key file, with the second at which each part starts. Exam mode plays it once; learning mode jumps to the selected part. Without `audio`, each person selects a recording from their own device.
 
 ## Share the app
 

@@ -11,7 +11,7 @@ const answerFile = z.object({
     volume: z.number().int(),
     tests: z.array(z.object({
       test: z.number().int(), skill: z.enum(['Reading', 'Listening']),
-      pages: z.array(z.number().int().positive()).min(1), answers: z.array(answer),
+      pages: z.array(z.number().int().positive()).min(1), audio: z.array(z.number().nonnegative()).length(4).optional(), answers: z.array(answer),
     })),
   })),
 })
@@ -52,7 +52,7 @@ function buildGroups(rows: Row[]): Group[] {
 /** Turns the extracted answer keys into tests that are read from the source PDF. */
 export function buildAnswerSheets(raw: string): PracticeTest[] {
   const { books } = answerFile.parse(JSON.parse(raw))
-  return books.sort((a, b) => b.volume - a.volume).flatMap(({ volume, tests }) => tests.map(({ test, skill, pages, answers }) => {
+  return books.sort((a, b) => b.volume - a.volume).flatMap(({ volume, tests }) => tests.map(({ test, skill, pages, audio, answers }) => {
     // Pairs of letters share one set of choices. A pair of words stays as two typed answers.
     const rows = answers.flatMap((row): Row[] => 'keys' in row ? [row]
       : letters(row.either) ? [{ n: row.n, keys: row.either, pair: true }]
@@ -67,7 +67,8 @@ export function buildAnswerSheets(raw: string): PracticeTest[] {
     const built = testSchema.parse({
       id: `cambridge-${volume}-${test}-${skill.toLowerCase()}`, title: `Cambridge ${volume} · Test ${test} ${skill}`,
       skill, track: 'Academic', book: volume, source: 'Answer sheet with the source PDF', full: true,
-      minutes: skill === 'Reading' ? 60 : 40, sheet: { volume, pages }, parts,
+      minutes: skill === 'Reading' ? 60 : 40, sheet: { volume, pages, starts: audio }, parts,
+      ...(audio && { audio: `cambridge-${volume}-${test}.m4a` }),
     })
     if (built.parts.some((part, index) => {
       const last = part.groups.at(-1)!

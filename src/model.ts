@@ -35,7 +35,8 @@ export const testSchema = z.object({
   source: text, full: z.boolean(), minutes: z.number().int().min(1).max(180),
   audio: asset.optional(),
   // An answer sheet has no text of its own. Its questions are read from the source PDF, one start page per part or one for all.
-  sheet: z.object({ volume: z.number().int().positive(), pages: z.array(z.number().int().positive()).min(1) }).optional(),
+  // For Listening, `starts` holds the second at which each part begins in the recording.
+  sheet: z.object({ volume: z.number().int().positive(), pages: z.array(z.number().int().positive()).min(1), starts: z.array(z.number().nonnegative()).optional() }).optional(),
   parts: z.array(part).min(1),
 }).superRefine((test, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: 'custom', message })
