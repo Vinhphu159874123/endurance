@@ -186,7 +186,7 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   }
 
   const confidence = blind ? attempt.blind?.confidence ?? {} : attempt.confidence
-  return <div className="workspace">
+  return <div className="workspace" data-skill={test.skill}>
     <header className="work-header">
       <Button variant="quiet" asChild size="icon"><a href={blind ? `#result/${attempt.id}` : '#library'} aria-label="Leave session"><ArrowLeft size={19} /></a></Button>
       <div className="work-title">{test.skill === 'Reading' ? <BookOpen size={19} /> : <Headphones size={19} />}<div><strong>{test.title}</strong><span>{test.skill} · {blind ? 'Blind review' : `${attempt.mode} mode`}</span></div></div>
@@ -303,7 +303,8 @@ function AudioDesk({ test, attempt, exam, transcript, cue, onStart, onWord }: {
   const [loop, setLoop] = useState({ start: 0, end: 0, enabled: false })
   const [exercise, setExercise] = useState<'listen' | 'dictation' | 'shadowing'>('listen')
   const [dictation, setDictation] = useState('')
-  const [dictationKey, setDictationKey] = useState('')
+  const [dictationSegment, setDictationSegment] = useState('')
+  const [showDictationKey, setShowDictationKey] = useState(false)
   const [word, setWord] = useState('')
   const segment = useRef<{ start: number; end: number } | undefined>(undefined)
   const resumed = useRef(false)
@@ -386,14 +387,23 @@ function AudioDesk({ test, attempt, exam, transcript, cue, onStart, onWord }: {
           setLoop({ ...loop, enabled: !loop.enabled })
         }}>{loop.enabled ? 'Stop loop' : 'A–B loop'}</Button>
         {!!transcript.length && <><Button size="small" variant="quiet" onClick={() => setShowText(!showText)}>{showText ? 'Hide' : 'Show'} transcript</Button>
-          <label>Practice <select value={exercise} onChange={e => { const value = e.target.value as typeof exercise; setExercise(value); setDictation(''); setDictationKey(''); setShowText(value === 'shadowing') }}><option value="listen">Listen</option><option value="dictation">Dictation</option><option value="shadowing">Shadowing</option></select></label></>}
+          <label>Practice <select value={exercise} onChange={e => { const value = e.target.value as typeof exercise; setExercise(value); setDictation(''); setDictationSegment(''); setShowDictationKey(false); setShowText(value === 'shadowing') }}><option value="listen">Listen</option><option value="dictation">Dictation</option><option value="shadowing">Shadowing</option></select></label></>}
       </div>
       {exercise === 'shadowing' && <p className="muted">Choose a segment and speak alongside the recording. Lower the speed as needed.</p>}
       {exercise === 'dictation' && <div className="dictation">
-        <label>Segment <select onChange={e => { setDictationKey(''); setDictation(''); if (e.target.value) { const item = transcript[Number(e.target.value) - 1]; playSegment(item.start, item.end) } }}><option value="">Choose and play</option>{transcript.map((item, index) => <option value={index + 1} key={item.start}>Segment {index + 1} · {timeText(Math.floor(item.start))}</option>)}</select></label>
+        <label>Segment <select value={dictationSegment} onChange={e => {
+          const value = e.target.value
+          setDictationSegment(value)
+          setShowDictationKey(false)
+          setDictation('')
+          if (value) {
+            const item = transcript[Number(value) - 1]
+            playSegment(item.start, item.end)
+          }
+        }}><option value="">Choose and play</option>{transcript.map((item, index) => <option value={index + 1} key={item.start}>Segment {index + 1} · {timeText(Math.floor(item.start))}</option>)}</select></label>
         <textarea aria-label="Dictation response" placeholder="Type what you hear" value={dictation} onChange={e => setDictation(e.target.value)} />
-        <Button size="small" variant="outline" disabled={!dictation.trim()} onClick={() => setDictationKey(transcript.find(item => item.start === segment.current?.start)?.text ?? transcript.findLast(item => item.start <= position)?.text ?? '')}>Compare with transcript</Button>
-        {dictationKey && <p>{dictationKey}</p>}
+        <Button size="small" variant="outline" disabled={!dictationSegment || !dictation.trim()} onClick={() => setShowDictationKey(true)}>Compare with transcript</Button>
+        {showDictationKey && dictationSegment && <p>{transcript[Number(dictationSegment) - 1].text}</p>}
       </div>}
       {showText && !!transcript.length && <div className="transcript">{transcript.map(item => <div key={item.start} data-active={position >= item.start && position < item.end}>
         <Button size="small" variant="quiet" onClick={() => playSegment(item.start, item.end)}><Play size={14} /> {timeText(Math.floor(item.start))}</Button>

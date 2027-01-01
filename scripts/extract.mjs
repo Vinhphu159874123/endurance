@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, extname, parse, resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, extname, join, parse, resolve } from 'node:path'
 
 const [input, destination] = process.argv.slice(2)
 if (!input) {
@@ -13,7 +14,16 @@ try {
   let output
   if (format === '.pdf') {
     const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
-    const loading = getDocument({ data: new Uint8Array(source), disableFontFace: true, useSystemFonts: false, isEvalSupported: false })
+    const packageRoot = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
+    const loading = getDocument({
+      data: new Uint8Array(source),
+      standardFontDataUrl: join(packageRoot, 'standard_fonts') + '/',
+      cMapUrl: join(packageRoot, 'cmaps') + '/',
+      cMapPacked: true,
+      disableFontFace: true,
+      useSystemFonts: false,
+      isEvalSupported: false,
+    })
     const pages = []
     const empty = []
     try {

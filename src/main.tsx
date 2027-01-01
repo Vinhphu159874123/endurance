@@ -117,7 +117,7 @@ function Account({ session, close }: { session: Session | null; close: () => voi
       }) : await supabase.auth.signInWithPassword(credentials)
       if (result.error) throw result.error
       if (result.data.session) close()
-      else setMessage('Check your email to confirm your account.')
+      else setMessage('Confirm your email, then return to Margin to sign in.')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not connect. Try again.')
     } finally {
