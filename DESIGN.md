@@ -1,4 +1,4 @@
-# Margin interface
+# Endurance interface
 
 Use the supplied practice and weakness dashboard references as the starting point. The practice workspace gives passage and questions equal weight, with numbered navigation beneath. The dashboard places question-type accuracy and the next practice action together.
 

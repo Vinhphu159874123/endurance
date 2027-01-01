@@ -25,7 +25,7 @@ const navigation = [
   { id: 'settings', title: 'Settings', icon: Settings2 },
 ] as const
 const routeFromHash = () => location.hash.slice(1).split('/').filter(Boolean)
-const logo = new URL('margin.svg', new URL(import.meta.env.BASE_URL, location.href)).href
+const logo = new URL('endurance.svg', new URL(import.meta.env.BASE_URL, location.href)).href
 
 function App() {
   const { owner, ready, prefs, status, tests, attempts } = useStudy()
@@ -86,7 +86,7 @@ function App() {
   return <>
     <a className="skip-link" href="#main-content" onClick={e => { e.preventDefault(); document.getElementById('main-content')?.focus() }}>Skip to content</a>
     {!active && !blocked && <aside className="app-nav">
-      <a href="#dashboard" className="brand"><img src={logo} width="40" height="40" alt="" /><span><strong>Margin</strong><small>VP with Luv</small></span></a>
+      <a href="#dashboard" className="brand"><img src={logo} width="40" height="40" alt="" /><span><strong>Endurance</strong><small>VP with Luv</small></span></a>
       <nav aria-label="Main navigation">
         {navigation.map(({ id, title, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={id === page || (id === 'review' && page === 'result') ? 'page' : undefined}><Icon size={18} strokeWidth={1.8} /><span>{title}</span></a>)}
         {membership.access?.is_admin && <a href="#approvals" aria-current={page === 'approvals' ? 'page' : undefined}><UsersRound size={18} strokeWidth={1.8} /> Account approvals</a>}
@@ -189,7 +189,7 @@ function Account({ session, initiallyCreating, linkError, close }: { session: Se
       }) : await supabase.auth.signInWithPassword(credentials)
       if (result.error) throw result.error
       if (result.data.session) close()
-      else setMessage('Confirm your email, then return to Margin to sign in.')
+      else setMessage('Confirm your email, then return to Endurance to sign in.')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not connect. Try again.')
     } finally {

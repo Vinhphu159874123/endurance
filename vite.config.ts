@@ -22,8 +22,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'Margin · IELTS practice',
-        short_name: 'Margin',
+        name: 'Endurance · IELTS practice',
+        short_name: 'Endurance',
         theme_color: '#f6f7f3',
         background_color: '#f6f7f3',
         display: 'standalone',

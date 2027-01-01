@@ -1,6 +1,6 @@
-# Margin · IELTS practice
+# Endurance · IELTS practice
 
-Margin is a local-first Academic Reading and Listening workspace. Try the original full Reading test or short narrated Listening exercise, review mistakes, and track accuracy by question type.
+Endurance is a local-first Academic Reading and Listening workspace. Try the original full Reading test or short narrated Listening exercise, review mistakes, and track accuracy by question type.
 
 ## Start locally
 
@@ -25,7 +25,7 @@ Signed-in snapshots sync per attempt or vocabulary entry. If the same record is 
 
 Password reset links use the same redirect URLs and email delivery as sign-up confirmation. Without custom SMTP, Supabase sends them only to members of your Supabase team. A signed-in member can change their password in **Settings** without email.
 
-Row-level security restricts progress and the private Storage bucket to each account. The browser uses the publishable key. For an authorized personal copy across devices, choose **Keep a private cloud copy** on import. Margin loads saved tests when you sign in on another device. You can also restore a test by ID from the import dialog. Imported media is cached as it is opened.
+Row-level security restricts progress and the private Storage bucket to each account. The browser uses the publishable key. For an authorized personal copy across devices, choose **Keep a private cloud copy** on import. Endurance loads saved tests when you sign in on another device. You can also restore a test by ID from the import dialog. Imported media is cached as it is opened.
 
 ## Add authorized test material
 

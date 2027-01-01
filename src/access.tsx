@@ -86,7 +86,7 @@ export function AccessGate({ access, email, error, refresh }: {
   return <section className="panel access-gate">
     <CircleUserRound size={24} />
     <PageHeading title={access?.status === 'declined' ? 'Request declined' : access ? 'Waiting for approval' : 'Checking your account'} subtitle={email} />
-    <p>{access?.status === 'declined' ? 'Contact the study owner if you need them to reconsider your request.' : access ? 'The study owner will review your request. Check back after they approve it.' : 'Margin is checking whether your account has been approved.'}</p>
+    <p>{access?.status === 'declined' ? 'Contact the study owner if you need them to reconsider your request.' : access ? 'The study owner will review your request. Check back after they approve it.' : 'Endurance is checking whether your account has been approved.'}</p>
     {(error || problem) && <Notice>{problem || error}</Notice>}
     <div className="action-row">
       <Button variant="outline" onClick={() => void refresh()}><RefreshCw size={15} /> Check status</Button>

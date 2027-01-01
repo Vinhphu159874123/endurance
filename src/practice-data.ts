@@ -16,7 +16,7 @@ function group(id: string, type: Group['type'], first: number, instructions: str
 const paragraphs = (entries: string[]) => entries.map((text, index) => ({ id: String.fromCharCode(65 + index), text }))
 const reading: PracticeTest = {
   id: 'original-reading-01', title: 'Academic Reading Set 01', skill: 'Reading', track: 'Academic',
-  source: 'Original Margin practice', minutes: 60, full: true,
+  source: 'Original Endurance practice', minutes: 60, full: true,
   parts: [
     {
       id: 'urban-trees', title: 'The city under the trees',
@@ -136,7 +136,7 @@ listeningQuestions.questions.forEach((q, index) => {
 
 const listening: PracticeTest = {
   id: 'original-listening-01', title: 'Riverside Repair Café', skill: 'Listening', track: 'Academic',
-  source: 'Original Margin practice · synthesized narration', minutes: 3, full: false, audio: 'repair-cafe.mp3',
+  source: 'Original Endurance practice · synthesized narration', minutes: 3, full: false, audio: 'repair-cafe.mp3',
   parts: [{
     id: 'repair-cafe', title: 'A community announcement', paragraphs: [],
     transcript: listeningTranscript, groups: [listeningQuestions],
