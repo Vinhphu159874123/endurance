@@ -23,7 +23,7 @@ Guest progress and imported material are saved in this browser’s IndexedDB. `n
 
 Signed-in snapshots sync per attempt or vocabulary entry. If the same record is edited on two devices, the newer revision wins. Guest and signed-in workspaces have separate progress.
 
-Row-level security restricts progress and the private Storage bucket to each account. The browser uses the publishable key. For an authorized personal copy across devices, choose **Keep a private cloud copy** on import, then use the same test ID in **Restore a private test** on the second device. Imported media is cached on each device as it is opened.
+Row-level security restricts progress and the private Storage bucket to each account. The browser uses the publishable key. For an authorized personal copy across devices, choose **Keep a private cloud copy** on import. Margin loads saved tests when you sign in on another device. You can also restore a test by ID from the import dialog. Imported media is cached as it is opened.
 
 ## Add authorized test material
 

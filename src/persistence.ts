@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 import Dexie, { type Table } from 'dexie'
+import { ZodError } from 'zod'
 import { create } from 'zustand'
-import type { Attempt, PracticeTest, Vocabulary } from './model'
+import { testSchema, type Attempt, type PracticeTest, type Vocabulary } from './model'
 import { originalTests } from './practice-data'
 
 const url = import.meta.env.VITE_SUPABASE_URL
@@ -20,7 +21,7 @@ type Media = { owner: string; testId: string; name: string; file: Blob }
 
 class StudyDB extends Dexie {
   progress!: Table<Entry>
-  materials!: Table<Material>
+  materials!: Table<Material, [string, string]>
   media!: Table<Media>
   constructor() {
     super('margin-study')
@@ -59,6 +60,7 @@ export async function switchOwner(owner: string) {
   if (owner !== useStudy.getState().owner || !useStudy.getState().ready) {
     useStudy.setState({ owner, ready: false, attempts: [], words: [], tests: originalTests, prefs: defaults, status: '' })
     await read(owner)
+    void loadCloudTests().catch(() => {})
   }
   queueSync()
 }
@@ -171,10 +173,48 @@ export async function saveMaterial(test: PracticeTest, files: File[], copyToClou
   await read(owner)
 }
 
+const testDirectory = /^[a-zA-Z0-9_-]{1,80}$/
+
+export async function loadCloudTests() {
+  const { owner } = useStudy.getState()
+  if (!supabase || owner === 'guest' || !navigator.onLine) return
+  const { data: { session } } = await supabase.auth.getSession()
+  if (session?.user.id !== owner) return
+  const storage = supabase.storage.from('private-materials')
+  const cached = await db.materials.where('owner').equals(owner).primaryKeys()
+  const existing = new Set([...originalTests.map(test => test.id), ...cached.map(([, id]) => id)])
+  const pageSize = 100
+  let found = false
+  for (let offset = 0; useStudy.getState().owner === owner; offset += pageSize) {
+    const { data, error } = await storage.list(owner, { limit: pageSize, offset, sortBy: { column: 'name', order: 'asc' } })
+    if (error) throw error
+    for (const folder of data) {
+      const id = folder.name
+      if (folder.id || !testDirectory.test(id) || existing.has(id)) continue
+      if (useStudy.getState().owner !== owner) break
+      const { data: manifest } = await storage.download(`${owner}/${id}/test.json`)
+      if (!manifest) continue
+      try {
+        const test = testSchema.parse(JSON.parse(await manifest.text()))
+        if (test.id !== id) continue
+        await db.transaction('rw', db.materials, async () => {
+          if (await db.materials.get([owner, id])) return
+          await db.materials.add({ owner, id, test, shared: true })
+          found = true
+        })
+      } catch (error) {
+        if (!(error instanceof SyntaxError || error instanceof ZodError)) throw error
+      }
+    }
+    if (data.length < pageSize) break
+  }
+  if (found) await read(owner)
+}
+
 export async function restoreMaterial(id: string, parse: (raw: unknown) => PracticeTest) {
   const { owner, tests } = useStudy.getState()
   if (!supabase || owner === 'guest') throw new Error('Sign in to restore private material.')
-  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) throw new Error('Enter a valid test ID.')
+  if (!testDirectory.test(id)) throw new Error('Enter a valid test ID.')
   if (tests.some(test => test.id === id)) throw new Error('This test is already available on this device.')
   const storage = supabase.storage.from('private-materials')
   const { data, error } = await storage.download(`${owner}/${id}/test.json`)

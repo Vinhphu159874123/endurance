@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, Clock3, Download, Headphones, Search, Upload } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, Clock3, Download, Headphones, Search, Upload } from 'lucide-react'
 import { catalog, catalogSource, flatten, questionTypes, testSchema, type Attempt, type PracticeTest, type QuestionType } from './model'
 import { originalTests } from './practice-data'
 import { restoreMaterial, saveMaterial, updatePrefs, useStudy } from './persistence'
@@ -33,9 +33,10 @@ export function SessionPlan({ plan, close }: { plan: Plan; close: () => void }) 
   </Modal>
 }
 
-export function Library({ mode, onPlan }: { mode?: Attempt['mode']; onPlan: (plan: Plan) => void }) {
+export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; section?: string; onPlan: (plan: Plan) => void }) {
   const { attempts, tests, prefs } = useStudy()
-  const [tab, setTab] = useState<'tests' | 'books'>('tests')
+  const volume = !mode ? catalog.find(item => String(item.number) === section) : undefined
+  const showCatalog = !mode && section === 'cambridge'
   const [term, setTerm] = useState('')
   const [skill, setSkill] = useState('')
   const [track, setTrack] = useState('')
@@ -47,7 +48,8 @@ export function Library({ mode, onPlan }: { mode?: Attempt['mode']; onPlan: (pla
   function reserve(id: string) {
     void updatePrefs({ reserved: prefs.reserved.includes(id) ? prefs.reserved.filter(item => item !== id) : [...prefs.reserved, id] })
   }
-  const listed = tests.filter(test => {
+  const collection = volume ? tests.filter(test => test.book === volume.number) : tests
+  const listed = collection.filter(test => {
     const session = attempts.filter(a => a.testId === test.id)
     const results = scores.filter(score => score.test.id === test.id)
     const reserved = prefs.reserved.includes(test.id) || prefs.reserved.includes(`book-${test.book}`)
@@ -61,21 +63,22 @@ export function Library({ mode, onPlan }: { mode?: Attempt['mode']; onPlan: (pla
         (status === 'target' && results.some(s => (s.estimated ?? 0) >= 8.5)))
   })
   return <>
-    <PageHeading title={mode ? `${mode} mode` : 'Test library'} subtitle={mode === 'Exam' ? 'Choose a timed Reading or Listening session.' : mode === 'Learning' ? 'Practise a passage, part, or question type at your own pace.' : 'Open a practice set or import your authorized materials.'}
+    {volume && <a className="inline-link library-back" href="#library/cambridge"><ArrowLeft size={15} /> Cambridge catalog</a>}
+    <PageHeading title={volume ? `Cambridge IELTS ${volume.number}` : mode ? `${mode} mode` : 'Test library'} subtitle={volume ? `Academic · ${volume.year}` : mode === 'Exam' ? 'Choose a timed Reading or Listening session.' : mode === 'Learning' ? 'Practise a passage, part, or question type at your own pace.' : 'Open a practice set or import your authorized materials.'}
       actions={<Button onClick={() => setImportOpen(true)}><Upload size={16} /> Import test</Button>} />
-    {!mode && <div className="library-tabs" aria-label="Library view">
-      <button aria-pressed={tab === 'tests'} onClick={() => setTab('tests')}>Available tests <span>{tests.length}</span></button>
-      <button aria-pressed={tab === 'books'} onClick={() => setTab('books')}>Cambridge catalog <span>{catalog.length}</span></button>
-    </div>}
-    {tab === 'tests' ? <section className="panel library-panel">
-      <div className="library-filters">
+    {!mode && !volume && <nav className="library-tabs" aria-label="Library view">
+      <a href="#library" aria-current={!showCatalog ? 'page' : undefined}>Available tests <span>{tests.length}</span></a>
+      <a href="#library/cambridge" aria-current={showCatalog ? 'page' : undefined}>Cambridge catalog <span>{catalog.length}</span></a>
+    </nav>}
+    {!showCatalog ? <section className="panel library-panel">
+      {(!volume || collection.length > 0) && <div className="library-filters">
         <label className="search"><Search size={16} /><input type="search" aria-label="Search tests" placeholder="Search tests" value={term} onChange={e => setTerm(e.target.value)} /></label>
         <select aria-label="Skill" value={skill} onChange={e => setSkill(e.target.value)}><option value="">All skills</option><option>Reading</option><option>Listening</option></select>
         <select aria-label="Track" value={track} onChange={e => setTrack(e.target.value)}><option value="">All tracks</option><option>Academic</option><option>General Training</option></select>
-        <select aria-label="Volume" value={book} onChange={e => setBook(e.target.value)}><option value="">All volumes</option><option value="original">Original practice</option>{catalog.map(item => <option key={item.number} value={item.number}>Cambridge {item.number}</option>)}</select>
+        {!volume && <select aria-label="Volume" value={book} onChange={e => setBook(e.target.value)}><option value="">All volumes</option><option value="original">Original practice</option>{catalog.map(item => <option key={item.number} value={item.number}>Cambridge {item.number}</option>)}</select>}
         <select aria-label="Question type" value={type} onChange={e => setType(e.target.value)}><option value="">All question types</option>{questionTypes.map(item => <option key={item}>{item}</option>)}</select>
         <select aria-label="Progress" value={status} onChange={e => setStatus(e.target.value)}><option value="">Any progress</option><option value="unseen">Unseen</option><option value="active">In progress</option><option value="completed">Completed</option><option value="incorrect">Previously incorrect</option><option value="target">Band 8.5+</option><option value="reserved">Reserved</option></select>
-      </div>
+      </div>}
       {listed.length ? listed.map(test => {
         const last = scores.filter(s => s.test.id === test.id).at(-1)
         const active = attempts.find(a => a.testId === test.id && !a.submitted && (!mode || a.mode === mode))
@@ -91,23 +94,36 @@ export function Library({ mode, onPlan }: { mode?: Attempt['mode']; onPlan: (pla
             {mode !== 'Learning' && <Button size="small" onClick={() => onPlan({ test, mode: 'Exam' })}>{last || active ? 'New exam' : 'Start exam'} <ArrowRight size={15} /></Button>}
           </div>
         </article>
-      }) : <div className="empty-inline library-empty"><p>No available tests match these filters.</p><Button variant="outline" onClick={() => { setTerm(''); setSkill(''); setTrack(''); setBook(''); setType(''); setStatus('') }}>Clear filters</Button></div>}
+      }) : volume && !collection.length
+        ? <div className="empty-inline library-empty">
+          <h2>No tests added for this volume</h2>
+          <p>Import test questions and any audio you have permission to use, or open an original practice set.</p>
+          <Button asChild variant="outline"><a href="#library">Browse available tests <ArrowRight size={15} /></a></Button>
+        </div>
+        : <div className="empty-inline library-empty"><p>No available tests match these filters.</p><Button variant="outline" onClick={() => { setTerm(''); setSkill(''); setTrack(''); setBook(''); setType(''); setStatus('') }}>Clear filters</Button></div>}
     </section> : <section className="panel library-panel">
-      <header className="panel-header"><div><h2>Cambridge IELTS Academic</h2><p className="muted">Volumes 12–21. Import an authorized copy to add a test.</p></div><a className="inline-link" href="https://www.cambridgeenglish.org/exams-and-tests/ielts/preparation/" target="_blank" rel="noreferrer">Publisher <ArrowUpRight size={15} /></a></header>
+      <header className="panel-header"><div><h2>Cambridge IELTS Academic</h2><p className="muted">Volumes 12–21</p></div><a className="inline-link" href="https://www.cambridgeenglish.org/exams-and-tests/ielts/preparation/" target="_blank" rel="noreferrer">Publisher <ArrowUpRight size={15} /></a></header>
       {catalog.map(item => {
         const count = tests.filter(t => t.book === item.number).length
         const id = `book-${item.number}`
-        return <article key={item.number} className="catalog-row"><BookOpen size={18} /><strong>Cambridge IELTS {item.number}</strong><span>{item.year}</span><span>{count ? `${count} imported` : 'Available to import'}</span>
-          <Button size="small" variant="outline" onClick={() => { setBook(String(item.number)); setTab('tests') }}>View tests <ArrowRight size={14} /></Button>
-          <Button variant="quiet" size="icon" aria-label={`${prefs.reserved.includes(id) ? 'Unreserve' : 'Reserve'} volume ${item.number}`} aria-pressed={prefs.reserved.includes(id)} onClick={() => reserve(id)}><Bookmark size={17} /></Button></article>
+        return <article key={item.number} className="catalog-row">
+          <a className="catalog-volume" href={`#library/${item.number}`}>
+            <BookOpen size={18} aria-hidden="true" />
+            <strong>Cambridge IELTS {item.number}</strong>
+            <span className="catalog-year">{item.year}</span>
+            <span className="catalog-status">{count ? `${count} ${count === 1 ? 'test' : 'tests'}` : 'No tests added'}</span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </a>
+          <Button variant="quiet" size="icon" aria-label={`${prefs.reserved.includes(id) ? 'Unreserve' : 'Reserve'} volume ${item.number}`} aria-pressed={prefs.reserved.includes(id)} onClick={() => reserve(id)}><Bookmark size={17} /></Button>
+        </article>
       })}
       <div className="catalog-source"><a className="inline-link" href={catalogSource} target="_blank" rel="noreferrer">Edition list <ArrowUpRight size={14} /></a></div>
     </section>}
-    {importOpen && <ImportTest close={() => setImportOpen(false)} />}
+    {importOpen && <ImportTest volume={volume?.number} close={() => setImportOpen(false)} />}
   </>
 }
 
-function ImportTest({ close }: { close: () => void }) {
+function ImportTest({ volume, close }: { volume?: number; close: () => void }) {
   const owner = useStudy(state => state.owner)
   const [manifest, setManifest] = useState<File>()
   const [media, setMedia] = useState<File[]>([])
@@ -124,6 +140,8 @@ function ImportTest({ close }: { close: () => void }) {
       const result = testSchema.safeParse(JSON.parse(await manifest.text()))
       if (!result.success) throw new Error(result.error.issues.slice(0, 8).map(issue => [issue.path.join('.'), issue.message].filter(Boolean).join(' · ')).join(' '))
       const test = result.data
+      if (volume && test.book && test.book !== volume) throw new Error(`This test belongs to Cambridge IELTS ${test.book}. Open that volume to import it.`)
+      if (volume) test.book = volume
       const images = test.parts.flatMap(part => part.groups.flatMap(group => group.image ? [group.image] : []))
       const needed = new Set([...images, ...(test.audio ? [test.audio] : [])])
       const files = [...needed].map(name => {
@@ -151,7 +169,7 @@ function ImportTest({ close }: { close: () => void }) {
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
-  return <Modal open onChange={open => { if (!open && !busy) close() }} title="Import a private test" description="Add the test JSON and any audio or images it references.">
+  return <Modal open onChange={open => { if (!open && !busy) close() }} title={volume ? `Import into Cambridge IELTS ${volume}` : 'Import a private test'} description="Add the test JSON and any audio or images it references.">
     <form className="field-stack" onSubmit={submit}>
       <label>Test JSON<input type="file" accept=".json,application/json" required onChange={e => setManifest(e.target.files?.[0])} /></label>
       <label>Audio and images<input type="file" accept="audio/*,image/*" multiple onChange={e => setMedia(Array.from(e.target.files ?? []))} /></label>

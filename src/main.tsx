@@ -11,7 +11,7 @@ import type { PracticeTest } from './model'
 import { Library, SessionPlan, type Plan } from './library'
 import { Result, ReviewCenter, VocabularyBank } from './review'
 import { Workspace } from './workspace'
-import { queueSync, supabase, switchOwner, updatePrefs, useStudy } from './persistence'
+import { loadCloudTests, queueSync, supabase, switchOwner, updatePrefs, useStudy } from './persistence'
 import { Button, Modal, Notice, PageHeading } from './ui'
 
 const navigation = [
@@ -35,7 +35,9 @@ function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(!supabase)
   const [storageError, setStorageError] = useState('')
-  const [page = 'dashboard', id] = route
+  const [routePage = 'dashboard', id] = route
+  const accountRoute = routePage === 'signin' || routePage === 'signup'
+  const page = accountRoute ? 'dashboard' : routePage
   const membership = useAccess(session?.user.id)
   const blocked = session && membership.access?.status !== 'approved'
   const activeOwner = session && !blocked ? session.user.id : 'guest'
@@ -43,8 +45,9 @@ function App() {
   useEffect(() => {
     const routeChanged = () => { setRoute(routeFromHash()); window.scrollTo(0, 0) }
     const sync = () => queueSync(0)
+    const reconnect = () => { sync(); void loadCloudTests().catch(() => {}) }
     window.addEventListener('hashchange', routeChanged)
-    window.addEventListener('online', sync)
+    window.addEventListener('online', reconnect)
     window.addEventListener('focus', sync)
     const sub = supabase?.auth.onAuthStateChange((_, updated) => {
       setSession(updated)
@@ -53,7 +56,7 @@ function App() {
     return () => {
       sub?.data.subscription.unsubscribe()
       window.removeEventListener('hashchange', routeChanged)
-      window.removeEventListener('online', sync)
+      window.removeEventListener('online', reconnect)
       window.removeEventListener('focus', sync)
     }
   }, [])
@@ -94,9 +97,9 @@ function App() {
       {blocked ? <AccessGate access={membership.access} email={session.user.email} error={membership.error} refresh={membership.refresh} />
         : storageError ? <Notice>{storageError}</Notice> : !authReady || !ready || owner !== activeOwner ? <p className="loading" role="status">Opening your workspace…</p>
         : active && test ? <Workspace key={`${owner}/${page}/${attempt.id}`} test={test} attempt={attempt} blind={page === 'blind'} />
-          : page === 'dashboard' ? <Dashboard onStart={start} />
+          : page === 'dashboard' ? <Dashboard onStart={start} showSignIn={Boolean(supabase && !session)} />
             : page === 'analytics' ? <Dashboard key="analytics" onStart={start} verbose />
-              : page === 'library' || page === 'exam' || page === 'learning' ? <Library key={page} mode={page === 'exam' ? 'Exam' : page === 'learning' ? 'Learning' : undefined} onPlan={setPlan} />
+              : page === 'library' || page === 'exam' || page === 'learning' ? <Library key={`${page}/${id ?? ''}`} section={page === 'library' ? id : undefined} mode={page === 'exam' ? 'Exam' : page === 'learning' ? 'Learning' : undefined} onPlan={setPlan} />
                 : page === 'review' ? <ReviewCenter onPlan={setPlan} />
                   : page === 'vocabulary' ? <VocabularyBank />
                     : page === 'settings' ? <Settings session={session} onAccount={() => setAccount(true)} />
@@ -105,13 +108,16 @@ function App() {
                         : <><PageHeading title="Session unavailable" subtitle="Open the test library or sign in to the account that owns this session." /><Button asChild><a href="#library">Test library</a></Button></>}
     </main>
     {plan && !blocked && <SessionPlan key={`${plan.test.id}/${plan.mode}`} plan={plan} close={() => setPlan(undefined)} />}
-    {account && !blocked && <Account session={session} close={() => setAccount(false)} />}
+    {(account || accountRoute) && authReady && !blocked && <Account key={routePage} session={session} initiallyCreating={routePage === 'signup'} close={() => {
+      setAccount(false)
+      if (accountRoute) location.hash = 'dashboard'
+    }} />}
   </>
 }
 type AttemptMode = Plan['mode']
 
-function Account({ session, close }: { session: Session | null; close: () => void }) {
-  const [create, setCreate] = useState(false)
+function Account({ session, initiallyCreating, close }: { session: Session | null; initiallyCreating: boolean; close: () => void }) {
+  const [create, setCreate] = useState(initiallyCreating)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')

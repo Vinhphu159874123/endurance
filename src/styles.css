@@ -191,10 +191,11 @@ button, select, a.button { touch-action: manipulation; }
 .chart .recharts-default-tooltip { background: var(--paper) !important; border-color: var(--line) !important; }
 
 .library-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 13px; }
-.library-tabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 37px; padding: 5px 10px; border-radius: 6px; color: var(--muted); font-size: .87rem; font-weight: 600; }
-.library-tabs button[aria-pressed='true'] { background: var(--tint); color: var(--accent); }
-.library-tabs button:hover:not([aria-pressed='true']) { background: var(--paper); }
-.library-tabs button span { font-variant-numeric: tabular-nums; font-size: .77rem; }
+.library-tabs :is(button, a) { display: inline-flex; align-items: center; gap: 7px; min-height: 37px; padding: 5px 10px; border-radius: 6px; color: var(--muted); font-size: .87rem; font-weight: 600; }
+.library-tabs :is([aria-pressed='true'], [aria-current='page']) { background: var(--tint); color: var(--accent); }
+.library-tabs :is(button, a):hover:not([aria-pressed='true'], [aria-current='page']) { background: var(--paper); }
+.library-tabs span { font-variant-numeric: tabular-nums; font-size: .77rem; }
+.library-back { margin-bottom: 10px; }
 .library-filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px; border-bottom: 1px solid var(--line); }
 .library-filters select { font-size: .85rem; }
 .search { min-width: 165px; max-width: 235px; display: flex; position: relative; align-items: center; flex: 1; }
@@ -208,10 +209,15 @@ button, select, a.button { touch-action: manipulation; }
 .test-row-title p, .test-description, .catalog-row span { font-size: .84rem; color: var(--muted); }
 .test-description { margin-top: 4px; }
 .test-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
-.catalog-row { display: grid; grid-template-columns: 20px minmax(100px, 1fr) 65px minmax(80px, .5fr) auto auto; gap: 9px; align-items: center; padding: 8px 17px; border-bottom: 1px solid var(--line); }
-.catalog-row > svg { color: var(--accent); }
+.catalog-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; border-bottom: 1px solid var(--line); }
+.catalog-volume { display: grid; grid-template-columns: 20px minmax(0, 1fr) 65px minmax(92px, .5fr) auto; gap: 9px; align-items: center; min-height: 54px; padding: 8px 13px 8px 17px; }
+.catalog-volume:hover { background: var(--soft); }
+.catalog-volume:focus-visible { outline-offset: -3px; }
+.catalog-volume svg { color: var(--accent); }
+.catalog-row > .button { align-self: center; margin-right: 12px; }
 .catalog-source { padding: 12px 17px; }
 .library-panel .panel-header p { margin-top: 4px; font-size: .87rem; }
+.library-empty h2 { color: var(--ink); margin-bottom: 4px; }
 .plan-summary { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .9rem; }
 
 .focused-main { padding: 18px clamp(12px, 2vw, 28px); max-width: 1600px; margin-inline: auto; }
@@ -395,10 +401,11 @@ button, select, a.button { touch-action: manipulation; }
   .test-row { flex-wrap: wrap; }
   .test-actions { width: 100%; justify-content: flex-start; }
   .library-filters select { max-width: 46%; }
-  .catalog-row { grid-template-columns: 17px minmax(130px, 1fr) 43px auto; }
-  .catalog-row > span:nth-of-type(2) { grid-column: 2; }
-  .catalog-row > .button:not(.button-icon) { grid-column: 3 / span 2; justify-self: end; }
-  .catalog-row > .button-icon { grid-column: 4; grid-row: 1; }
+  .catalog-volume { grid-template-columns: 17px minmax(0, 1fr) auto auto; gap: 2px 8px; padding: 8px 6px 8px 10px; }
+  .catalog-volume strong { overflow-wrap: anywhere; }
+  .catalog-status { grid-column: 2; grid-row: 2; }
+  .catalog-volume > svg:last-child { grid-column: 4; grid-row: 1 / span 2; }
+  .catalog-row > .button { margin-right: 6px; }
   .workspace-columns { height: auto; grid-template-columns: minmax(0, 1fr); }
   .workspace[data-skill='Reading'] { height: auto; min-height: 0; }
   .workspace-columns:not(.listening-questions) .passage-panel { max-height: min(49dvh, 550px); }

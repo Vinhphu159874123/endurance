@@ -17,7 +17,7 @@ const samples = [
 const pct = (n: number) => `${Math.round(n)}%`
 type OnStart = (test: PracticeTest, mode: 'Exam' | 'Learning', type?: QuestionType) => void
 
-export function Dashboard({ onStart, verbose = false }: { onStart: OnStart; verbose?: boolean }) {
+export function Dashboard({ onStart, verbose = false, showSignIn = false }: { onStart: OnStart; verbose?: boolean; showSignIn?: boolean }) {
   const { attempts, tests } = useStudy()
   const [skill, setSkill] = useState<Skill>('Reading')
   const scores = useMemo(() => insightRows(attempts, tests), [attempts, tests])
@@ -34,7 +34,10 @@ export function Dashboard({ onStart, verbose = false }: { onStart: OnStart; verb
   const unfinished = [...attempts].reverse().find(a => !a.submitted && tests.some(t => t.id === a.testId))
   const resumeTest = unfinished && tests.find(t => t.id === unfinished.testId)
   return <>
-    <PageHeading title={verbose ? 'Performance analytics' : 'Study dashboard'} subtitle={verbose ? 'Track what changes with timing, question type, and a second look.' : 'See where you’re improving and what to practise next.'} actions={!verbose && <Button variant="outline" asChild><a href="#library"><LibraryBig size={16} /> Test library</a></Button>} />
+    <PageHeading title={verbose ? 'Performance analytics' : 'Study dashboard'} subtitle={verbose ? 'Track what changes with timing, question type, and a second look.' : 'See where you’re improving and what to practise next.'} actions={!verbose && <>
+      <Button variant="outline" asChild><a href="#library"><LibraryBig size={16} /> Test library</a></Button>
+      {showSignIn && <Button asChild><a href="#signin">Sign in</a></Button>}
+    </>} />
     {!verbose && <div className="practice-banner">
       <div>
         <div className="feature-label"><BookOpen size={15} /> {resumeTest ? `${resumeTest.skill} · In progress` : 'Academic Reading · Practice set'}</div>
