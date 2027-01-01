@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, BookOpen, FileText } from 'lucide-react'
-import { supabase, useStudy } from './persistence'
+import { loadSourcePdf, supabase, useStudy } from './persistence'
 import { Button, Notice } from './ui'
 
 export type SourceBook = { volume: number; pages: number; text_pages: number }
@@ -44,9 +44,7 @@ export function BookSource({ volume, book, owner, error }: { volume: number; boo
     setLoading(true)
     setFailure('')
     try {
-      const { data, error } = await supabase.storage.from('study-source-books').download(`cambridge-${volume}.pdf`)
-      if (error || !data) throw error
-      setDocument(new File([data], `Cambridge IELTS ${volume} Academic.pdf`, { type: 'application/pdf' }))
+      setDocument(new File([await loadSourcePdf(volume)], `Cambridge IELTS ${volume} Academic.pdf`, { type: 'application/pdf' }))
     } catch {
       setFailure('The PDF could not be opened. Try again when you are connected.')
     } finally {
@@ -68,5 +66,42 @@ export function BookSource({ volume, book, owner, error }: { volume: number; boo
     </header>
     {(failure || error) && <Notice>{failure || error}</Notice>}
     {src && <iframe className="book-pdf" src={src} title={`Cambridge IELTS ${volume} Academic PDF`} />}
+  </section>
+}
+
+/** The book beside an answer sheet, opened at the page where the current part starts. */
+export function SheetSource({ volume, page }: { volume: number; page: number }) {
+  const [src, setSrc] = useState('')
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
+  useEffect(() => {
+    let link = ''
+    let done = false
+    setFailed(false)
+    loadSourcePdf(volume).then(file => {
+      if (done) return
+      link = URL.createObjectURL(new Blob([file], { type: 'application/pdf' }))
+      setSrc(link)
+    }).catch(() => { if (!done) setFailed(true) })
+    return () => { done = true; if (link) URL.revokeObjectURL(link) }
+  }, [volume, tries])
+  const target = `${src}#navpanes=0&view=FitH&page=${page}`
+  return <section className="sheet-source" aria-label="Source book">
+    <header><span>Cambridge IELTS {volume} · PDF page {page}</span>{src && <a className="inline-link" href={target} target="_blank" rel="noreferrer">Open in new tab <ArrowUpRight size={14} /></a>}</header>
+    {failed ? <div className="empty-inline"><p>The book could not be opened. Check your connection.</p><Button size="small" variant="outline" onClick={() => setTries(tries + 1)}>Try again</Button></div>
+      : src ? <iframe key={target} src={target} title={`Cambridge IELTS ${volume} PDF`} /> : <p className="empty-inline" role="status">Loading PDF…</p>}
+  </section>
+}
+
+/** Plays a recording the learner already has on this device. Nothing is uploaded. */
+export function SheetAudio() {
+  const [src, setSrc] = useState('')
+  useEffect(() => () => { if (src) URL.revokeObjectURL(src) }, [src])
+  return <section className="audio-desk sheet-audio" aria-label="Listening audio">
+    <label>Recording from this device <input type="file" accept="audio/*" onChange={event => {
+      const file = event.target.files?.[0]
+      setSrc(file ? URL.createObjectURL(file) : '')
+    }} /></label>
+    {src && <audio controls src={src} />}
   </section>
 }

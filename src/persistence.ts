@@ -2,16 +2,22 @@ import { createClient } from '@supabase/supabase-js'
 import Dexie, { type Table } from 'dexie'
 import { ZodError } from 'zod'
 import { create } from 'zustand'
+import { buildAnswerSheets } from './answer-sheets'
 import { testSchema, type Attempt, type PracticeTest, type Vocabulary } from './model'
 import { originalTests } from './practice-data'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+// Read before the client consumes the sign-in details in the URL.
+const authLink = new URLSearchParams(location.hash.slice(1))
+export const openedRecoveryLink = authLink.get('type') === 'recovery' && authLink.has('access_token')
+export const authLinkError = authLink.get('error_description') ?? ''
 export const supabase = url && key ? createClient(url, key) : null
 
-export type Preferences = { theme: 'light' | 'dark' | 'system'; textSize: number; split: number; intervals: number[]; reserved: string[] }
-export const defaults: Preferences = { theme: 'system', textSize: 17, split: 50, intervals: [1, 3, 7, 14], reserved: [] }
-type Progress = Attempt | Vocabulary | Preferences
+export type Preferences = { theme: 'light' | 'dark' | 'system'; textSize: number; split: number; intervals: number[]; reserved: string[]; target: number }
+export const defaults: Preferences = { theme: 'system', textSize: 17, split: 50, intervals: [1, 3, 7, 14], reserved: [], target: 8.5 }
+type Deleted = { deleted: true }
+type Progress = Attempt | Vocabulary | Preferences | Deleted
 type Kind = 'attempt' | 'word' | 'settings'
 type Entry = {
   owner: string; kind: Kind; id: string; value: Progress; revision: number; pending: number;
@@ -42,14 +48,39 @@ export const useStudy = create<State>(() => ({
   owner: 'guest', ready: false, attempts: [], words: [], prefs: defaults, tests: originalTests, status: '',
 }))
 
+const sourceBucket = 'study-source-books'
+const answersFile = 'cambridge-answers.txt'
+let parsedSheets: { raw: string; tests: PracticeTest[] } = { raw: '', tests: [] }
+
+async function cachedSheets(owner: string) {
+  const saved = await db.media.get([owner, 'cambridge', answersFile])
+  if (!saved) return []
+  const raw = await saved.file.text()
+  if (raw !== parsedSheets.raw) {
+    try { parsedSheets = { raw, tests: buildAnswerSheets(raw) } } catch { return [] }
+  }
+  return parsedSheets.tests
+}
+
+let writes = 0
+let writing: Promise<unknown> = Promise.resolve()
+
 async function read(owner: string) {
-  const [entries, materials] = await Promise.all([
-    db.progress.where('owner').equals(owner).toArray(),
-    db.materials.where('owner').equals(owner).toArray(),
-  ])
-  if (useStudy.getState().owner !== owner) return
+  let stored: Entry[], materials: Material[], sheets: PracticeTest[], seen: number
+  // Reading during a write would put an older answer back on screen, so wait and read again.
+  do {
+    await writing
+    seen = writes
+    ;[stored, materials, sheets] = await Promise.all([
+      db.progress.where('owner').equals(owner).toArray(),
+      db.materials.where('owner').equals(owner).toArray(),
+      cachedSheets(owner),
+    ])
+    if (useStudy.getState().owner !== owner) return
+  } while (seen !== writes)
+  const entries = stored.filter(entry => !('deleted' in entry.value))
   useStudy.setState({
-    ready: true, tests: [...originalTests, ...materials.map(material => material.test)],
+    ready: true, tests: [...originalTests, ...materials.map(material => material.test), ...sheets],
     attempts: entries.filter(e => e.kind === 'attempt').map(e => e.value as Attempt),
     words: entries.filter(e => e.kind === 'word').map(e => e.value as Vocabulary),
     prefs: { ...defaults, ...(entries.find(e => e.kind === 'settings')?.value as Preferences | undefined) },
@@ -61,16 +92,33 @@ export async function switchOwner(owner: string) {
     useStudy.setState({ owner, ready: false, attempts: [], words: [], tests: originalTests, prefs: defaults, status: '' })
     await read(owner)
     void loadCloudTests().catch(() => {})
+    void loadAnswerSheets().catch(() => {})
   }
   queueSync()
 }
 
 async function write(kind: Kind, id: string, value: Progress, owner: string) {
-  await db.transaction('rw', db.progress, async () => {
+  writes += 1
+  const saved = db.transaction('rw', db.progress, async () => {
     const previous = await db.progress.get([owner, kind, id])
     await db.progress.put({ owner, kind, id, value, revision: Math.max(Date.now(), (previous?.revision ?? 0) + 1), pending: owner === 'guest' ? 0 : 1 })
   })
+  writing = Promise.allSettled([writing, saved])
+  await saved
   queueSync()
+}
+
+// Deletions stay as markers so that other devices remove the record when they sync.
+export function deleteAttempt(id: string) {
+  const { owner, attempts } = useStudy.getState()
+  useStudy.setState({ attempts: attempts.filter(a => a.id !== id) })
+  return write('attempt', id, { deleted: true }, owner)
+}
+
+export function deleteWord(id: string) {
+  const { owner, words } = useStudy.getState()
+  useStudy.setState({ words: words.filter(w => w.id !== id) })
+  return write('word', id, { deleted: true }, owner)
 }
 
 export function updateAttempt(attempt: Attempt) {
@@ -124,17 +172,31 @@ async function sync() {
         if (current?.revision === entry.revision) await db.progress.update([owner, entry.kind, entry.id], { pending: 0 })
       })
     }
-    const remote: { kind: Kind; id: string; payload: Progress; revision: number }[] = []
-    const size = 200
+    // Compare revisions first so that each sync downloads only the records that changed elsewhere.
+    const local = new Map((await db.progress.where('owner').equals(owner).toArray()).map(e => [`${e.kind}/${e.id}`, e.revision]))
+    const changed: Record<Kind, string[]> = { attempt: [], word: [], settings: [] }
+    const size = 500
     for (let start = 0; ; start += size) {
       if (useStudy.getState().owner !== owner) return
-      const { data, error } = await supabase.from('study_progress').select('kind,id,payload,revision')
+      const { data, error } = await supabase.from('study_progress').select('kind,id,revision')
         .eq('user_id', owner).order('kind').order('id').range(start, start + size - 1)
       if (error) throw error
-      remote.push(...data)
+      for (const row of data as { kind: Kind; id: string; revision: number }[]) {
+        if (Number(row.revision) > (local.get(`${row.kind}/${row.id}`) ?? -1)) changed[row.kind].push(row.id)
+      }
       if (data.length < size) break
     }
-    await db.transaction('rw', db.progress, async () => {
+    const remote: { kind: Kind; id: string; payload: Progress; revision: number }[] = []
+    for (const kind of ['attempt', 'word', 'settings'] as const) {
+      for (let start = 0; start < changed[kind].length; start += 50) {
+        if (useStudy.getState().owner !== owner) return
+        const { data, error } = await supabase.from('study_progress').select('kind,id,payload,revision')
+          .eq('user_id', owner).eq('kind', kind).in('id', changed[kind].slice(start, start + 50))
+        if (error) throw error
+        remote.push(...data)
+      }
+    }
+    if (remote.length) await db.transaction('rw', db.progress, async () => {
       for (const record of remote) {
         const current = await db.progress.get([owner, record.kind, record.id])
         if (!current || (!current.pending && Number(record.revision) >= current.revision)) {
@@ -142,7 +204,7 @@ async function sync() {
         }
       }
     })
-    await read(owner)
+    if (remote.length) await read(owner)
     if (useStudy.getState().owner === owner) useStudy.setState({ status: 'Synced' })
   } catch {
     if (useStudy.getState().owner === owner) useStudy.setState({ status: 'Saved locally · sync pending' })
@@ -171,6 +233,100 @@ export async function saveMaterial(test: PracticeTest, files: File[], copyToClou
     await db.media.bulkPut(files.map(file => ({ owner, testId: test.id, name: file.name, file })))
   })
   await read(owner)
+}
+
+export async function loadAnswerSheets() {
+  const { owner } = useStudy.getState()
+  if (!supabase || owner === 'guest' || !navigator.onLine) return
+  const { data, error } = await supabase.storage.from(sourceBucket).download(answersFile)
+  if (error) throw error
+  const saved = await db.media.get([owner, 'cambridge', answersFile])
+  if (saved && await saved.file.text() === await data.text()) return
+  await db.media.put({ owner, testId: 'cambridge', name: answersFile, file: data })
+  await read(owner)
+}
+
+/** Owner only: the storage policies reject anyone else. */
+export async function uploadAnswerSheets(file: File) {
+  if (!supabase) return 0
+  const raw = await file.text()
+  const { length } = buildAnswerSheets(raw)
+  const { error } = await supabase.storage.from(sourceBucket).upload(answersFile, new Blob([raw], { type: 'text/plain' }), { upsert: true, contentType: 'text/plain' })
+  if (error) throw error
+  await loadAnswerSheets()
+  return length
+}
+
+/** Downloads a source book once, then opens the copy kept on this device. */
+export async function loadSourcePdf(volume: number) {
+  const { owner } = useStudy.getState()
+  const name = `cambridge-${volume}.pdf`
+  const saved = await db.media.get([owner, 'cambridge', name])
+  if (saved) return saved.file
+  if (!supabase || owner === 'guest') throw new Error('Sign in to open this book.')
+  const { data, error } = await supabase.storage.from(sourceBucket).download(name)
+  if (error) throw error
+  // A full disk should not stop the book from opening.
+  await db.media.put({ owner, testId: 'cambridge', name, file: data }).catch(() => {})
+  return data
+}
+
+export async function deleteMaterial(id: string) {
+  const { owner } = useStudy.getState()
+  const material = await db.materials.get([owner, id])
+  if (!material) return
+  if (material.shared) {
+    if (!supabase || !navigator.onLine) throw new Error('Connect to the internet to delete the cloud copy of this test.')
+    const storage = supabase.storage.from('private-materials')
+    const directory = `${owner}/${id}`
+    const { data: files, error } = await storage.list(directory, { limit: 1000 })
+    if (error) throw error
+    if (files.length) {
+      const { error } = await storage.remove(files.map(file => `${directory}/${file.name}`))
+      if (error) throw error
+      // Storage reports success even when a policy blocks the deletion.
+      const { data: left, error: checkError } = await storage.list(directory, { limit: 1 })
+      if (checkError) throw checkError
+      if (left.length) throw new Error('The cloud copy could not be deleted. Ask the study owner to apply the latest database migration.')
+    }
+  }
+  await db.transaction('rw', db.materials, db.media, async () => {
+    await db.materials.delete([owner, id])
+    await db.media.where('owner').equals(owner).and(item => item.testId === id).delete()
+  })
+  await read(owner)
+}
+
+async function guestRecords(owner: string) {
+  const [guest, existing] = await Promise.all([
+    db.progress.where('owner').equals('guest').and(entry => entry.kind !== 'settings' && !('deleted' in entry.value)).toArray(),
+    db.progress.where('owner').equals(owner).toArray(),
+  ])
+  const known = new Set(existing.map(entry => `${entry.kind}/${entry.id}`))
+  return guest.filter(entry => !known.has(`${entry.kind}/${entry.id}`))
+}
+
+export async function countGuestRecords() {
+  const { owner } = useStudy.getState()
+  return owner === 'guest' ? 0 : (await guestRecords(owner)).length
+}
+
+/** Copies guest sessions, words, and imported tests into the signed-in workspace. The guest copy stays. */
+export async function copyGuestProgress() {
+  const { owner } = useStudy.getState()
+  if (owner === 'guest') return
+  await db.transaction('rw', db.progress, db.materials, db.media, async () => {
+    const entries = await guestRecords(owner)
+    await db.progress.bulkPut(entries.map(entry => ({ ...entry, owner, pending: 1 })))
+    for (const material of await db.materials.where('owner').equals('guest').toArray()) {
+      if (await db.materials.get([owner, material.id])) continue
+      await db.materials.add({ ...material, owner, shared: false })
+      const media = await db.media.where('owner').equals('guest').and(item => item.testId === material.id).toArray()
+      await db.media.bulkPut(media.map(item => ({ ...item, owner })))
+    }
+  })
+  await read(owner)
+  queueSync()
 }
 
 const testDirectory = /^[a-zA-Z0-9_-]{1,80}$/

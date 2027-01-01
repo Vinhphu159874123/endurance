@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, Clock3, Focus, Headphones, LibraryBig, Target } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { type Attempt, type PracticeTest, type QuestionType, type Skill, correct } from './model'
-import { insightRows, nextTip, weaknesses } from './insights'
+import { type Attempt, type PracticeTest, type QuestionType, type Skill, earned } from './model'
+import { insightRows, nextTip, reviewQueue, weaknesses } from './insights'
 import { useStudy } from './persistence'
 import { Button, PageHeading } from './ui'
 
@@ -18,19 +18,22 @@ const pct = (n: number) => `${Math.round(n)}%`
 type OnStart = (test: PracticeTest, mode: 'Exam' | 'Learning', type?: QuestionType) => void
 
 export function Dashboard({ onStart, verbose = false, showSignIn = false }: { onStart: OnStart; verbose?: boolean; showSignIn?: boolean }) {
-  const { attempts, tests } = useStudy()
+  const { attempts, tests, words, prefs } = useStudy()
   const [skill, setSkill] = useState<Skill>('Reading')
   const scores = useMemo(() => insightRows(attempts, tests), [attempts, tests])
   const skillScores = scores.filter(score => score.test.skill === skill)
   const actual = weaknesses(scores, skill)
   const illustrative = !verbose && !actual.length && skill === 'Reading'
   const metrics = illustrative ? samples : actual
-  const practice = tests.find(test => test.skill === skill)
+  const open = tests.filter(test => test.skill === skill && !prefs.reserved.includes(test.id) && !prefs.reserved.includes(`book-${test.book}`))
+  const practice = open[0]
   const weakness = [...metrics].reverse().find(row => row.accuracy < 100)
-  const target = weakness && tests.find(test => test.skill === skill && test.parts.some(part => part.groups.some(g => g.type === weakness.name)))
+  const target = weakness && open.find(test => test.parts.some(part => part.groups.some(g => g.type === weakness.name)))
   const accuracy = actual.length ? actual.reduce((sum, row) => sum + row.right, 0) / actual.reduce((sum, row) => sum + row.total, 0) * 100 : null
   const attemptsWithBand = skillScores.filter(s => s.estimated != null && s.unseen)
   const latest = attemptsWithBand.at(-1)?.estimated ?? null
+  const dueQuestions = [...reviewQueue(scores, prefs.intervals).values()].filter(entry => entry.due <= Date.now()).length
+  const dueWords = words.filter(word => word.due <= Date.now()).length
   const unfinished = [...attempts].reverse().find(a => !a.submitted && tests.some(t => t.id === a.testId))
   const resumeTest = unfinished && tests.find(t => t.id === unfinished.testId)
   return <>
@@ -85,7 +88,9 @@ export function Dashboard({ onStart, verbose = false, showSignIn = false }: { on
           <dl>
             <div><dt>Sessions completed</dt><dd>{scores.length}</dd></div>
             <div><dt>Study time</dt><dd>{Math.round(scores.reduce((total, s) => total + (s.attempt.elapsed ?? 0), 0) / 60)} min</dd></div>
-            <div><dt>Target band</dt><dd>8.5–9.0</dd></div>
+            <div><dt>Target band</dt><dd><a className="inline-link" href="#settings">{prefs.target.toFixed(1)}</a></dd></div>
+            <div><dt>Questions due</dt><dd><a className="inline-link" href="#review/due">{dueQuestions}</a></dd></div>
+            <div><dt>Words due</dt><dd><a className="inline-link" href="#vocabulary">{dueWords}</a></dd></div>
           </dl>
           {!verbose && <a className="inline-link" href="#analytics">Performance analytics <ArrowUpRight size={14} /></a>}
         </section>
@@ -99,9 +104,9 @@ function Recent({ attempts, tests }: { attempts: Attempt[]; tests: PracticeTest[
   const recent = insightRows(attempts, tests).reverse().slice(0, 4)
   return <section className="panel recent">
     <header className="panel-header"><div className="section-heading"><Clock3 size={18} /><h2>Recent activity</h2></div><a href="#review" className="inline-link">Review center <ArrowUpRight size={14} /></a></header>
-    {recent.length ? recent.map(({ attempt, test, raw, rows }) => <a className="recent-row" href={`#result/${attempt.id}`} key={attempt.id}>
+    {recent.length ? recent.map(({ attempt, test, raw, total }) => <a className="recent-row" href={`#result/${attempt.id}`} key={attempt.id}>
       {test.skill === 'Reading' ? <BookOpen size={17} /> : <Headphones size={17} />} <strong>{test.title}</strong>
-      <span>{attempt.mode}</span><span>{raw}/{rows.length}</span><ArrowRight size={16} />
+      <span>{attempt.mode}</span><span>{attempt.mode === 'Exam' && !attempt.revealed ? 'Blind review available' : `${raw}/${total}`}</span><ArrowRight size={16} />
     </a>) : <div className="recent-empty">Your completed practice sessions will appear here.</div>}
   </section>
 }
@@ -114,10 +119,11 @@ function AnalyticsDetails({ scores, skill }: { scores: ReturnType<typeof insight
   const average = recent.length ? (recent.reduce((sum, value) => sum + value, 0) / recent.length).toFixed(1) : '—'
   const groups = weaknesses(scores, skill)
   const blind = scores.filter(s => s.attempt.blind?.submitted)
-  const change = blind.reduce((sum, s) => sum + s.rows.filter(row => correct(row.q, row.group, s.attempt.blind?.answers[row.q.id])).length - s.raw, 0)
+  const change = blind.reduce((sum, s) => sum + s.rows.reduce((total, row) => total + earned(row.q, row.group, s.attempt.blind?.answers[row.q.id]), 0) - s.raw, 0)
+  const share = (items: typeof scores[number]['rows']) => pct(items.reduce((sum, row) => sum + (row.assisted ? 0 : row.earned), 0) / items.reduce((sum, row) => sum + row.marks, 0) * 100)
   const timing = (timed: boolean) => {
     const rows = scores.filter(s => Boolean(s.attempt.deadline) === timed).flatMap(s => s.rows)
-    return rows.length ? pct(rows.filter(row => row.right && !row.assisted).length / rows.length * 100) : '—'
+    return rows.length ? share(rows) : '—'
   }
   const rows = scores.flatMap(s => s.rows)
   const parts = [...new Set(rows.map(row => row.index))].sort((a, b) => a - b)
@@ -143,7 +149,7 @@ function AnalyticsDetails({ scores, skill }: { scores: ReturnType<typeof insight
         <div><dt>Repeat sessions</dt><dd>{scores.filter(s => !s.unseen).length}</dd></div>
         {parts.map(index => {
           const items = rows.filter(row => row.index === index)
-          return <div key={index}><dt>{skill === 'Reading' ? 'Passage' : 'Part'} {index + 1} accuracy</dt><dd>{pct(items.filter(row => row.right && !row.assisted).length / items.length * 100)}</dd></div>
+          return <div key={index}><dt>{skill === 'Reading' ? 'Passage' : 'Part'} {index + 1} accuracy</dt><dd>{share(items)}</dd></div>
         })}
       </dl>
       {groups.length > 0 && <><h3>Average time by question type</h3><dl className="detail-list">{groups.map(row => <div key={row.name}><dt>{row.name}</dt><dd>{Math.round(row.seconds / row.total)} s</dd></div>)}</dl></>}

@@ -5,7 +5,7 @@ export const questionTypes = [
   'Matching Information', 'Matching Features', 'Matching Sentence Endings',
   'Multiple Choice', 'Multiple Answers', 'Sentence Completion', 'Summary Completion',
   'Note Completion', 'Table Completion', 'Flowchart Completion', 'Diagram Labelling',
-  'Short Answer',
+  'Short Answer', 'Letter Answer', 'Written Answer',
 ] as const
 
 const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/)
@@ -33,22 +33,33 @@ export const testSchema = z.object({
   id: identifier, title: text, skill: z.enum(['Reading', 'Listening']),
   track: z.enum(['Academic', 'General Training']), book: z.number().int().positive().optional(),
   source: text, full: z.boolean(), minutes: z.number().int().min(1).max(180),
-  audio: asset.optional(), parts: z.array(part).min(1),
+  audio: asset.optional(),
+  // An answer sheet has no text of its own. Its questions are read from the source PDF, one start page per part or one for all.
+  sheet: z.object({ volume: z.number().int().positive(), pages: z.array(z.number().int().positive()).min(1) }).optional(),
+  parts: z.array(part).min(1),
 }).superRefine((test, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: 'custom', message })
-  const questions = test.parts.flatMap(part => part.groups.flatMap(group => group.questions))
+  const rows = flatten(test)
+  const questions = rows.map(row => row.q)
   const ids = [
     ...questions.map(q => q.id), ...test.parts.map(p => p.id),
     ...test.parts.flatMap(p => p.groups.map(g => g.id)),
   ]
   if (new Set(ids).size !== ids.length) issue('Part, group, and question IDs must be unique.')
-  if (questions.some((q, index) => q.number !== index + 1)) issue('Question numbers must be consecutive starting at 1.')
-  if (test.full && (questions.length !== 40 || test.parts.length !== (test.skill === 'Reading' ? 3 : 4))) {
+  let next = 1
+  for (const { q, group } of rows) {
+    if (q.number !== next) {
+      issue(`Question ${q.number} should be numbered ${next}. Number questions consecutively from 1. A Multiple Answers question uses one number per selected answer.`)
+      break
+    }
+    next += marks(q, group)
+  }
+  if (test.full && (next !== 41 || test.parts.length !== (test.skill === 'Reading' ? 3 : 4))) {
     issue('Full tests require 40 questions and three Reading passages or four Listening parts.')
   }
-  if (test.skill === 'Listening' && !test.audio) issue('Listening tests require an audio filename.')
+  if (test.skill === 'Listening' && !test.audio && !test.sheet) issue('Listening tests require an audio filename.')
   for (const part of test.parts) {
-    if (test.skill === 'Reading' && !part.paragraphs.length) issue('Reading passages require paragraph text.')
+    if (test.skill === 'Reading' && !part.paragraphs.length && !test.sheet) issue('Reading passages require paragraph text.')
     const paragraphs = new Set(part.paragraphs.map(p => p.id))
     if (paragraphs.size !== part.paragraphs.length) issue('Paragraph IDs must be unique within a passage.')
     const segments = [...(part.transcript ?? []), ...part.groups.flatMap(g => g.questions.flatMap(q => q.segment ? [q.segment] : []))]
@@ -58,7 +69,7 @@ export const testSchema = z.object({
       for (const q of group.questions) {
         const options = choices(group, q)
         if (q.paragraph && !paragraphs.has(q.paragraph)) issue(`Question ${q.number} references a missing paragraph.`)
-        if ((group.type.startsWith('Matching') || group.type.startsWith('Multiple')) && !options.length) issue(`Question ${q.number} needs choices.`)
+        if ((group.type.startsWith('Matching') || group.type.startsWith('Multiple')) && !options.length && !test.sheet) issue(`Question ${q.number} needs choices.`)
         if (options.length && q.keys.some(key => !options.includes(key))) issue(`Question ${q.number} has an answer outside its choices.`)
         if (new Set(options).size !== options.length) issue(`Question ${q.number} has duplicate choices.`)
         if (group.type === 'Multiple Answers' && q.keys.length !== (q.select ?? 2)) issue(`Question ${q.number} needs one key per selected option.`)
@@ -102,6 +113,20 @@ export function flatten(test: PracticeTest, ids?: string[]) {
     .filter(q => !ids || ids.includes(q.id)).map(q => ({ part, index, group, q }))))
 }
 
+/** IELTS gives one question number and one mark to each selected answer. */
+export function marks(q: Pick<Question, 'select'>, group: Pick<Group, 'type'>) {
+  return group.type === 'Multiple Answers' ? q.select ?? 2 : 1
+}
+
+export function totalMarks(rows: { q: Question; group: Group }[]) {
+  return rows.reduce((sum, { q, group }) => sum + marks(q, group), 0)
+}
+
+export function numberLabel(q: Question, group: Group) {
+  const count = marks(q, group)
+  return count > 1 ? `${q.number}–${q.number + count - 1}` : String(q.number)
+}
+
 export function answered(answer?: Answer) {
   return Array.isArray(answer) ? answer.length > 0 : Boolean(answer?.trim())
 }
@@ -116,8 +141,13 @@ export function correct(q: Question, group: Group, answer?: Answer) {
   }
   if (typeof answer !== 'string') return false
   const value = normalize(answer)
-  if (q.maxWords && value.split(' ').filter(word => /[\p{L}\p{N}]/u.test(word)).length > q.maxWords) return false
   return q.keys.some(key => normalize(key) === value)
+}
+
+export function earned(q: Question, group: Group, answer?: Answer) {
+  if (group.type !== 'Multiple Answers') return Number(correct(q, group, answer))
+  if (!Array.isArray(answer) || answer.length > marks(q, group)) return 0
+  return q.keys.filter(key => answer.includes(key)).length
 }
 
 export function band(raw: number, skill: Skill, track: PracticeTest['track']) {

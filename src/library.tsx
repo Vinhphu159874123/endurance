@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, Clock3, Download, Headphones, Search, Upload } from 'lucide-react'
-import { catalog, catalogSource, flatten, questionTypes, testSchema, type Attempt, type PracticeTest, type QuestionType } from './model'
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, Clock3, Download, Headphones, Search, Trash2, Upload } from 'lucide-react'
+import { catalog, catalogSource, flatten, questionTypes, testSchema, totalMarks, type Attempt, type PracticeTest, type QuestionType } from './model'
 import { originalTests } from './practice-data'
-import { restoreMaterial, saveMaterial, updatePrefs, useStudy } from './persistence'
+import { deleteMaterial, loadSourcePdf, restoreMaterial, saveMaterial, updatePrefs, uploadAnswerSheets, useStudy } from './persistence'
 import { insightRows } from './insights'
 import { BookSource, useSourceBooks } from './source-books'
-import { Button, Modal, Notice, PageHeading } from './ui'
+import { Button, ConfirmDelete, Modal, Notice, PageHeading } from './ui'
 import { begin } from './workspace'
 
 export type Plan = { test: PracticeTest; mode: Attempt['mode']; type?: QuestionType; ids?: string[] }
@@ -16,25 +16,39 @@ export function SessionPlan({ plan, close }: { plan: Plan; close: () => void }) 
   const [questionType, setQuestionType] = useState<QuestionType | ''>(type ?? '')
   const [timing, setTiming] = useState(mode === 'Exam' ? 'standard' : 'untimed')
   const [custom, setCustom] = useState(15)
+  const [loading, setLoading] = useState(false)
+  const [problem, setProblem] = useState('')
   const rows = flatten(test, ids).filter(row => (scope === 'all' || row.part.id === scope) && (!questionType || row.group.type === questionType))
   const includedTypes = [...new Set(flatten(test, ids).map(row => row.group.type))]
   const parts = test.parts.filter(part => !ids || flatten(test, ids).some(row => row.part === part))
   const minutes = timing === 'standard' ? test.minutes : timing === 'custom' ? custom : undefined
   return <Modal open onChange={open => { if (!open) close() }} title={mode === 'Exam' ? 'Start exam' : 'Set up practice'} description={test.title}>
-    <form className="field-stack" onSubmit={e => { e.preventDefault(); begin(test, mode, { ids: rows.map(row => row.q.id), minutes }); close() }}>
+    <form className="field-stack" onSubmit={async e => {
+      e.preventDefault()
+      if (test.sheet) {
+        // Fetch the book first so that the download does not use up exam time.
+        setLoading(true)
+        setProblem('')
+        try { await loadSourcePdf(test.sheet.volume) }
+        catch { setProblem('The book could not be opened. Check your connection and try again.'); setLoading(false); return }
+      }
+      begin(test, mode, { ids: rows.map(row => row.q.id), minutes })
+      close()
+    }}>
       {mode === 'Learning' && <>
         <label>Section<select value={scope} onChange={e => setScope(e.target.value)}><option value="all">{ids ? 'Selected questions' : 'Entire test'}</option>{parts.map((part, index) => <option value={part.id} key={part.id}>{test.skill === 'Reading' ? 'Passage' : 'Part'} {index + 1} · {part.title}</option>)}</select></label>
         <label>Question type<select value={questionType} onChange={e => setQuestionType(e.target.value as QuestionType | '')}><option value="">All types</option>{includedTypes.map(item => <option key={item}>{item}</option>)}</select></label>
         <label>Time limit<select value={timing} onChange={e => setTiming(e.target.value)}><option value="untimed">Untimed</option><option value="custom">Custom time limit</option><option value="standard">Standard time limit</option></select></label>
         {timing === 'custom' && <label>Minutes<input type="number" min={1} max={180} required value={custom || ''} onChange={e => setCustom(Number(e.target.value))} /></label>}
       </>}
-      <p className="plan-summary"><Clock3 size={16} /> {rows.length} questions · {minutes ? `${minutes} min` : 'Untimed'}</p>
-      <div className="dialog-actions"><Button type="button" variant="outline" onClick={close}>Cancel</Button><Button disabled={!rows.length || (timing === 'custom' && !custom)} type="submit">Begin {mode === 'Exam' ? 'exam' : 'practice'} <ArrowRight size={16} /></Button></div>
+      <p className="plan-summary"><Clock3 size={16} /> {totalMarks(rows)} questions · {minutes ? `${minutes} min` : 'Untimed'}</p>
+      {problem && <Notice>{problem}</Notice>}
+      <div className="dialog-actions"><Button type="button" variant="outline" onClick={close}>Cancel</Button><Button disabled={loading || !rows.length || (timing === 'custom' && !custom)} type="submit">{loading ? 'Loading PDF…' : `Begin ${mode === 'Exam' ? 'exam' : 'practice'}`} <ArrowRight size={16} /></Button></div>
     </form>
   </Modal>
 }
 
-export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; section?: string; onPlan: (plan: Plan) => void }) {
+export function Library({ mode, section, onPlan, isAdmin }: { isAdmin?: boolean; mode?: Attempt['mode']; section?: string; onPlan: (plan: Plan) => void }) {
   const { attempts, tests, prefs } = useStudy()
   const volume = !mode ? catalog.find(item => String(item.number) === section) : undefined
   const showCatalog = !mode && section === 'cambridge'
@@ -45,6 +59,7 @@ export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; sec
   const [type, setType] = useState('')
   const [status, setStatus] = useState('')
   const [importOpen, setImportOpen] = useState(false)
+  const [deleting, setDeleting] = useState<PracticeTest>()
   const { owner, books, error: sourceError } = useSourceBooks(Boolean(volume || showCatalog))
   const scores = insightRows(attempts, tests)
   function reserve(id: string) {
@@ -62,7 +77,7 @@ export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; sec
       (!status || (status === 'unseen' && !session.length) || (status === 'completed' && results.length > 0) ||
         (status === 'active' && session.some(a => !a.submitted)) || (status === 'reserved' && reserved) ||
         (status === 'incorrect' && results.some(s => s.rows.some(row => !row.right))) ||
-        (status === 'target' && results.some(s => (s.estimated ?? 0) >= 8.5)))
+        (status === 'target' && results.some(s => (s.estimated ?? 0) >= prefs.target)))
   })
   return <>
     {volume && <a className="inline-link library-back" href="#library/cambridge"><ArrowLeft size={15} /> Cambridge catalog</a>}
@@ -80,7 +95,7 @@ export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; sec
         <select aria-label="Track" value={track} onChange={e => setTrack(e.target.value)}><option value="">All tracks</option><option>Academic</option><option>General Training</option></select>
         {!volume && <select aria-label="Volume" value={book} onChange={e => setBook(e.target.value)}><option value="">All volumes</option><option value="original">Original practice</option>{catalog.map(item => <option key={item.number} value={item.number}>Cambridge {item.number}</option>)}</select>}
         <select aria-label="Question type" value={type} onChange={e => setType(e.target.value)}><option value="">All question types</option>{questionTypes.map(item => <option key={item}>{item}</option>)}</select>
-        <select aria-label="Progress" value={status} onChange={e => setStatus(e.target.value)}><option value="">Any progress</option><option value="unseen">Unseen</option><option value="active">In progress</option><option value="completed">Completed</option><option value="incorrect">Previously incorrect</option><option value="target">Band 8.5+</option><option value="reserved">Reserved</option></select>
+        <select aria-label="Progress" value={status} onChange={e => setStatus(e.target.value)}><option value="">Any progress</option><option value="unseen">Unseen</option><option value="active">In progress</option><option value="completed">Completed</option><option value="incorrect">Previously incorrect</option><option value="target">Band {prefs.target.toFixed(1)}+</option><option value="reserved">Reserved</option></select>
       </div>}
       {listed.length ? listed.map(test => {
         const last = scores.filter(s => s.test.id === test.id).at(-1)
@@ -88,10 +103,11 @@ export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; sec
         const reserved = prefs.reserved.includes(test.id) || prefs.reserved.includes(`book-${test.book}`)
         return <article className="test-row" key={test.id}>
           <div className="test-icon">{test.skill === 'Reading' ? <BookOpen size={22} /> : <Headphones size={22} />}</div>
-          <div className="test-row-title"><h2>{test.title}</h2><p>{test.track} · {test.skill} · {flatten(test).length} questions · {test.minutes} min</p>
-            <div className="test-description">{test.source}{reserved && ' · Reserved for mocks'}{last && ` · Last score ${last.raw}/${last.rows.length}`}</div></div>
+          <div className="test-row-title"><h2>{test.title}</h2><p>{test.track} · {test.skill} · {totalMarks(flatten(test))} questions · {test.minutes} min</p>
+            <div className="test-description">{test.source}{reserved && ' · Reserved for mocks'}{last && ` · Last score ${last.raw}/${last.total}`}</div></div>
           <div className="test-actions">
             <Button size="icon" variant="quiet" aria-label={`${prefs.reserved.includes(test.id) ? 'Unreserve' : 'Reserve'} ${test.title}`} aria-pressed={prefs.reserved.includes(test.id)} onClick={() => reserve(test.id)}><Bookmark size={17} /></Button>
+            {!test.sheet && !originalTests.some(item => item.id === test.id) && <Button size="icon" variant="quiet" aria-label={`Delete ${test.title}`} onClick={() => setDeleting(test)}><Trash2 size={17} /></Button>}
             {active && <Button size="small" variant="outline" asChild><a href={`#attempt/${active.id}`}>Resume</a></Button>}
             {mode !== 'Exam' && !reserved && <Button size="small" variant={mode === 'Learning' ? 'primary' : 'outline'} onClick={() => onPlan({ test, mode: 'Learning', type: type as QuestionType || undefined })}>Practise</Button>}
             {mode !== 'Learning' && <Button size="small" onClick={() => onPlan({ test, mode: 'Exam' })}>{last || active ? 'New exam' : 'Start exam'} <ArrowRight size={15} /></Button>}
@@ -121,10 +137,31 @@ export function Library({ mode, section, onPlan }: { mode?: Attempt['mode']; sec
           <Button variant="quiet" size="icon" aria-label={`${prefs.reserved.includes(id) ? 'Unreserve' : 'Reserve'} volume ${item.number}`} aria-pressed={prefs.reserved.includes(id)} onClick={() => reserve(id)}><Bookmark size={17} /></Button>
         </article>
       })}
+      {isAdmin && <AnswerUpload />}
       <div className="catalog-source"><a className="inline-link" href={catalogSource} target="_blank" rel="noreferrer">Edition list <ArrowUpRight size={14} /></a></div>
     </section>}
+    {deleting && <ConfirmDelete title="Delete this test?" description={`“${deleting.title}” and its audio and images will be removed, including any private cloud copy. Its past sessions are hidden until you import the same test again.`}
+      onConfirm={() => deleteMaterial(deleting.id)} close={() => setDeleting(undefined)} />}
     {importOpen && <ImportTest volume={volume?.number} close={() => setImportOpen(false)} />}
   </>
+}
+
+function AnswerUpload() {
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  return <div className="answer-upload">
+    <label>Answer keys for every member<input type="file" accept=".json,application/json" disabled={busy} onChange={async event => {
+      const input = event.currentTarget
+      const file = input.files?.[0]
+      if (!file) return
+      setBusy(true)
+      setMessage('Uploading…')
+      try { setMessage(`${await uploadAnswerSheets(file)} answer sheets are ready.`) }
+      catch (error) { setMessage(error instanceof Error && !('issues' in error) ? error.message : 'This is not a valid answer key file.') }
+      finally { setBusy(false); input.value = '' }
+    }} /></label>
+    {message && <p role="status">{message}</p>}
+  </div>
 }
 
 function ImportTest({ volume, close }: { volume?: number; close: () => void }) {

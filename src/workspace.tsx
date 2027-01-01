@@ -1,10 +1,14 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Clock3, Flag, Headphones, Highlighter, Lightbulb, Play, Volume2 } from 'lucide-react'
-import { answered, choices, correct, flatten, type Annotation, type Answer, type Attempt, type Group, type PracticeTest, type Question } from './model'
+import { answered, choices, correct, flatten, marks, numberLabel, totalMarks, type Annotation, type Answer, type Attempt, type Group, type PracticeTest, type Question } from './model'
+import { advanceReview, insightRows, reviewQueue } from './insights'
 import { updateAttempt, updatePrefs, updateWord, useStudy } from './persistence'
+import { SheetAudio, SheetSource } from './source-books'
 import { Button, Modal, Notice, QuestionImage, useMedia } from './ui'
 
 const defaultDate = () => Date.now()
+// Longer gaps between checkpoints mean the device slept or the tab was inactive.
+const longestGap = 15
 const timeText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
 export function QuestionInput({ group, q, answer, onChange, hideChoices }: { group: Group; q: Question; answer?: Answer; onChange: (answer: Answer) => void; hideChoices?: boolean }) {
@@ -37,7 +41,7 @@ export function begin(test: PracticeTest, mode: Attempt['mode'], options: { ids?
   const attempt: Attempt = {
     id: crypto.randomUUID(), testId: test.id, mode, questionIds: questions.map(row => row.q.id),
     focus: questions[0].q.id, answers: {}, flags: [], started,
-    deadline: options.minutes && !(mode === 'Exam' && test.skill === 'Listening') ? started + options.minutes * 60_000 : undefined,
+    deadline: options.minutes && !(mode === 'Exam' && test.skill === 'Listening' && !test.sheet) ? started + options.minutes * 60_000 : undefined,
     assisted: {}, confidence: {}, seconds: {}, annotations: [], summaries: {}, reviews: {},
   }
   void updateAttempt(attempt)
@@ -67,11 +71,17 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   const visibleParts = test.parts.filter(part => rows.some(row => row.part === part))
   const answers = blind ? attempt.blind?.answers ?? {} : attempt.answers
   const learning = !blind && attempt.mode === 'Learning'
-  const examAudio = test.skill === 'Listening' && !blind && !learning
+  const { sheet } = test
+  const examAudio = test.skill === 'Listening' && !blind && !learning && !sheet
+  const twoPanels = test.skill === 'Reading' || Boolean(sheet)
   const partName = test.skill === 'Reading' ? 'Passage' : 'Part'
   const available = !(examAudio && !attempt.audioStarted)
   const remaining = !blind && attempt.deadline != null ? Math.max(0, Math.ceil((attempt.deadline - now) / 1000)) : undefined
-  const totalAnswered = rows.filter(row => answered(answers[row.q.id])).length
+  const totalQuestions = totalMarks(rows)
+  const totalAnswered = rows.reduce((sum, { q, group }) => {
+    const answer = answers[q.id]
+    return sum + (Array.isArray(answer) ? Math.min(answer.length, marks(q, group)) : Number(answered(answer)))
+  }, 0)
 
   function patch(change: (current: Attempt) => Attempt) {
     const current = liveAttempt(attempt.id)
@@ -83,9 +93,21 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
     if (blind || !available) return { ...current, focus: next }
     const time = timing.current
     const until = Math.min(stop, current.deadline ?? stop)
-    const seconds = Math.max(0, (until - time.at) / 1000)
+    const seconds = Math.min(longestGap, Math.max(0, (until - time.at) / 1000))
     timing.current = { question: next, at: stop }
     return { ...current, focus: next, seconds: { ...current.seconds, [time.question]: (current.seconds[time.question] ?? 0) + seconds } }
+  }
+
+  // Answering a due question correctly without help moves its next review further away.
+  function advanceDueReviews(finished: Attempt) {
+    const { attempts, tests, prefs } = useStudy.getState()
+    const queue = reviewQueue(insightRows(attempts.filter(a => a.id !== finished.id), tests), prefs.intervals)
+    for (const { q, group } of rows) {
+      const entry = queue.get(`${test.id}/${q.id}`)
+      if (!entry || entry.due > Date.now() || finished.assisted[q.id] || finished.flags.includes(q.id) || !correct(q, group, finished.answers[q.id])) continue
+      const earlier = liveAttempt(entry.score.attempt.id)
+      if (earlier) void updateAttempt({ ...earlier, reviews: { ...earlier.reviews, [q.id]: advanceReview(earlier.reviews[q.id], prefs.intervals) } })
+    }
   }
 
   function submit() {
@@ -96,8 +118,13 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
       void updateAttempt({ ...current, revealed: true, blind: { ...current.blind, submitted: timestamp } })
     } else if (!blind && !current.submitted) {
       const started = current.audioStarted ?? current.started
-      const elapsed = Math.max(0, Math.floor((Math.min(timestamp, current.deadline ?? timestamp) - started) / 1000))
-      void updateAttempt({ ...withTime(current, current.focus, timestamp), submitted: timestamp, elapsed })
+      const finished = withTime(current, current.focus, timestamp)
+      // An untimed session can stay open for days, so count the time spent on its questions.
+      const elapsed = Math.floor(current.deadline
+        ? Math.max(0, (Math.min(timestamp, current.deadline) - started) / 1000)
+        : Object.values(finished.seconds).reduce((sum, seconds) => sum + seconds, 0))
+      void updateAttempt({ ...finished, submitted: timestamp, elapsed })
+      if (learning) advanceDueReviews(finished)
     }
     location.hash = `result/${current.id}`
   }
@@ -112,6 +139,10 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
   useEffect(() => {
     if (blind || !available) return
     const checkpoint = () => {
+      if (document.hidden) {
+        timing.current.at = Date.now()
+        return
+      }
       const current = liveAttempt(attempt.id)
       if (current && !current.submitted) void updateAttempt(withTime(current, current.focus))
     }
@@ -167,6 +198,23 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
     setSelection({ part: active.part.id, paragraph: node.dataset.paragraph!, start, end: start + term.length, term, context: node.textContent ?? '', note: '' })
   }
 
+  // Phones and tablets select text with handles, which send no mouse events.
+  const capture = useRef(captureSelection)
+  capture.current = captureSelection
+  useEffect(() => {
+    if (test.skill !== 'Reading' || !matchMedia('(pointer: coarse)').matches) return
+    let timer: ReturnType<typeof setTimeout>
+    const changed = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => capture.current(), 300)
+    }
+    document.addEventListener('selectionchange', changed)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('selectionchange', changed)
+    }
+  }, [test.skill])
+
   function saveMark(event: FormEvent) {
     event.preventDefault()
     if (!selection) return
@@ -180,13 +228,18 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
 
   function saveWord(term: string, context: string) {
     if (!term.trim()) return
+    if (useStudy.getState().words.some(word => word.term.toLowerCase() === term.trim().toLowerCase())) {
+      setSelection(null)
+      setAnnotationMessage('Already in vocabulary')
+      return
+    }
     void updateWord({ id: crypto.randomUUID(), term: term.trim(), context, source: test.title, meaning: '', speech: '', pronunciation: '', vietnamese: '', synonyms: '', collocations: '', paraphrases: '', notes: '', repetitions: 0, due: Date.now(), history: [] })
     setSelection(null)
     setAnnotationMessage('Saved to vocabulary')
   }
 
   const confidence = blind ? attempt.blind?.confidence ?? {} : attempt.confidence
-  return <div className="workspace" data-skill={test.skill}>
+  return <div className="workspace" data-skill={twoPanels ? 'Reading' : test.skill} data-sheet={sheet ? true : undefined}>
     <header className="work-header">
       <Button variant="quiet" asChild size="icon"><a href={blind ? `#result/${attempt.id}` : '#library'} aria-label="Leave session"><ArrowLeft size={19} /></a></Button>
       <div className="work-title">{test.skill === 'Reading' ? <BookOpen size={19} /> : <Headphones size={19} />}<div><strong>{test.title}</strong><span>{test.skill} · {blind ? 'Blind review' : `${attempt.mode} mode`}</span></div></div>
@@ -197,15 +250,17 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
       <div className="part-tabs" aria-label={`${partName} navigation`}>
         {visibleParts.map(part => <button key={part.id} disabled={!available} aria-pressed={part.id === active.part.id} onClick={() => go(rows.find(row => row.part.id === part.id)!.q.id)}>{partName} {test.parts.indexOf(part) + 1}</button>)}
       </div>
-      {test.skill === 'Reading' && <div className="workspace-adjust"><label>Text size <input aria-label="Reading text size" type="range" min="14" max="24" value={prefs.textSize} onChange={e => void updatePrefs({ textSize: Number(e.target.value) })} /></label><label className="split-setting">Panel width <input aria-label="Passage panel width" type="range" min="34" max="66" value={prefs.split} onChange={e => void updatePrefs({ split: Number(e.target.value) })} /></label></div>}
+      {twoPanels && <div className="workspace-adjust">{!sheet && <label>Text size <input aria-label="Reading text size" type="range" min="14" max="24" value={prefs.textSize} onChange={e => void updatePrefs({ textSize: Number(e.target.value) })} /></label>}<label className="split-setting">Panel width <input aria-label="Passage panel width" type="range" min="34" max="66" value={prefs.split} onChange={e => void updatePrefs({ split: Number(e.target.value) })} /></label></div>}
     </div>
-    {test.skill === 'Listening' && (examAudio || learning) && <AudioDesk test={test} attempt={attempt} exam={examAudio} transcript={active.part.transcript ?? []} cue={cue} onWord={saveWord}
+    {sheet && test.skill === 'Listening' && !blind && <SheetAudio />}
+    {test.skill === 'Listening' && !sheet && (examAudio || learning) && <AudioDesk test={test} attempt={attempt} exam={examAudio} transcript={active.part.transcript ?? []} cue={cue} onWord={saveWord}
       onStart={() => patch(current => {
         const start = Date.now()
         return { ...current, audioStarted: start, deadline: start + test.minutes * 60_000 }
       })} />}
-    {available && <div className={test.skill === 'Reading' ? 'workspace-columns' : 'workspace-columns listening-questions'} style={{ '--split': `${prefs.split}%`, '--passage-size': `${prefs.textSize}px` } as React.CSSProperties}>
-      {test.skill === 'Reading' && <div className="passage-panel" ref={passagePanel} onMouseUp={captureSelection} onKeyUp={captureSelection} tabIndex={0} aria-label="Reading passage">
+    {available && <div className={twoPanels ? 'workspace-columns' : 'workspace-columns listening-questions'} style={{ '--split': `${prefs.split}%`, '--passage-size': `${prefs.textSize}px` } as React.CSSProperties}>
+      {sheet && <SheetSource volume={sheet.volume} page={sheet.pages[active.index] ?? sheet.pages[0]} />}
+      {test.skill === 'Reading' && !sheet && <div className="passage-panel" ref={passagePanel} onMouseUp={captureSelection} onKeyUp={captureSelection} tabIndex={0} aria-label="Reading passage">
         <div className="passage-meta">{partName} {active.index + 1}</div>
         <h1>{active.part.title}</h1>
         {selection && <form className="selection-bar" onSubmit={saveMark}>
@@ -235,14 +290,19 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
           const questions = inPart.filter(row => row.group === group)
           if (!questions.length) return null
           return <section className="question-group" key={group.id}>
-            <div className="passage-meta">Questions {questions[0].q.number}{questions.length > 1 && `–${questions.at(-1)!.q.number}`}</div>
-            <h2>{group.type}</h2><p className="group-instructions">{group.instructions}</p>
+            <div className="passage-meta">Questions {(() => {
+              const first = questions[0].q.number
+              const last = questions.at(-1)!.q
+              const end = last.number + marks(last, group) - 1
+              return end > first ? `${first}–${end}` : first
+            })()}</div>
+            <h2>{group.type}</h2>{!sheet && <p className="group-instructions">{group.instructions}</p>}
             {group.image && <QuestionImage testId={test.id} name={group.image} alt={group.imageAlt!} />}
             {questions.map(({ q }) => {
               const level = attempt.assisted[q.id] ?? 0
               const flagged = attempt.flags.includes(q.id)
               return <div className="question" data-question={q.id} tabIndex={-1} key={q.id}>
-                <div className="question-prompt"><span className="question-no">{q.number}</span><p>{q.prompt}</p>
+                <div className="question-prompt"><span className="question-no">{numberLabel(q, group)}</span><p className={sheet && 'sr-only'}>{q.prompt}</p>
                   <Button size="icon" variant="quiet" aria-label={`${flagged ? 'Unflag' : 'Flag'} question ${q.number}`} aria-pressed={flagged} className={flagged ? 'flag-active' : ''} onClick={() => patch(current => ({ ...withTime(current, q.id), flags: flagged ? current.flags.filter(id => id !== q.id) : [...current.flags, q.id] }))}><Flag size={16} /></Button>
                 </div>
                 <div className="question-body">
@@ -252,12 +312,12 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
                       const value = e.target.value
                       patch(current => blind && current.blind ? { ...current, blind: { ...current.blind, confidence: { ...current.blind.confidence, [q.id]: value } } } : { ...current, confidence: { ...current.confidence, [q.id]: value } })
                     }}><option value="">Set level</option><option>Low</option><option>Medium</option><option>High</option></select></label>
-                    {learning && level < 4 && <Button size="small" variant="quiet" onClick={() => patch(current => ({ ...withTime(current, q.id), assisted: { ...current.assisted, [q.id]: level + 1 } }))}><Lightbulb size={15} /> {['Get a hint', 'Find the source', 'Show evidence', 'Reveal answer'][level]}</Button>}
+                    {learning && level < 4 && <Button size="small" variant="quiet" onClick={() => patch(current => ({ ...withTime(current, q.id), assisted: { ...current.assisted, [q.id]: sheet ? 4 : level + 1 } }))}><Lightbulb size={15} /> {sheet ? 'Reveal answer' : ['Get a hint', 'Find the source', 'Show evidence', 'Reveal answer'][level]}</Button>}
                   </div>}
                   {learning && level > 0 && <div className="hint-box">
-                    <p>{q.hint ?? (test.skill === 'Reading' ? 'Identify the key idea in the question and look for the same meaning in the passage.' : 'Listen for a paraphrase of the words around the gap, then check the form of your answer.')}</p>
+                    {!sheet && <><p>{q.hint ?? (test.skill === 'Reading' ? 'Identify the key idea in the question and look for the same meaning in the passage.' : 'Listen for a paraphrase of the words around the gap, then check the form of your answer.')}</p>
                     {level >= 2 && (q.paragraph ? <p>Look at paragraph <strong>{q.paragraph}</strong>.</p> : q.segment ? <Button size="small" variant="outline" onClick={() => setCue({ ...q.segment! })}><Play size={14} /> Play relevant segment</Button> : <p>Look for the detail that distinguishes this answer from the alternatives.</p>)}
-                    {level >= 3 && <blockquote>{q.evidence ?? active.part.paragraphs.find(p => p.id === q.paragraph)?.text ?? 'No supporting excerpt was supplied for this question.'}</blockquote>}
+                    {level >= 3 && <blockquote>{q.evidence ?? active.part.paragraphs.find(p => p.id === q.paragraph)?.text ?? 'No supporting excerpt was supplied for this question.'}</blockquote>}</>}
                     {level >= 4 && <p><strong>{q.keys.join(group.type === 'Multiple Answers' ? ' + ' : ' / ')}</strong>{q.explanation && ` · ${q.explanation}`}{answered(answers[q.id]) && ` · ${correct(q, group, answers[q.id]) ? 'Your answer is correct' : 'Your answer differs'}`}</p>}
                   </div>}
                 </div>
@@ -270,10 +330,10 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
     <footer className="question-nav">
       <div className="question-nav-main">
         <div className="number-groups">{visibleParts.map(part => <div key={part.id}>
-          <span>{partName} {test.parts.indexOf(part) + 1}</span><div>{rows.filter(row => row.part.id === part.id).map(({ q }) => {
+          <span>{partName} {test.parts.indexOf(part) + 1}</span><div>{rows.filter(row => row.part.id === part.id).map(({ q, group }) => {
             const flagged = attempt.flags.includes(q.id)
             const complete = answered(answers[q.id])
-            return <button type="button" key={q.id} onClick={() => go(q.id)} disabled={!available} aria-current={q.id === active.q.id ? 'step' : undefined} data-answered={complete} data-flagged={flagged} aria-label={`Question ${q.number}, ${complete ? 'answered' : 'unanswered'}${flagged ? ', flagged' : ''}`}>{q.number}</button>
+            return <button type="button" key={q.id} onClick={() => go(q.id)} disabled={!available} aria-current={q.id === active.q.id ? 'step' : undefined} data-answered={complete} data-flagged={flagged} aria-label={`Question ${q.number}, ${complete ? 'answered' : 'unanswered'}${flagged ? ', flagged' : ''}`}>{numberLabel(q, group)}</button>
           })}</div>
         </div>)}</div>
         <div className="step-buttons">
@@ -281,9 +341,9 @@ export function Workspace({ test, attempt, blind = false }: { test: PracticeTest
           <Button variant="outline" size="icon" aria-label="Next question" disabled={!available || active.q.id === rows.at(-1)?.q.id} onClick={() => go(rows[rows.indexOf(active) + 1].q.id)}><ChevronRight size={18} /></Button>
         </div>
       </div>
-      <div className="workspace-legend"><span><i /> Answered</span><span><i /> Current</span><span><i /> Flagged</span><span className="legend-progress"><Check size={14} /> {totalAnswered}/{rows.length} answered</span></div>
+      <div className="workspace-legend"><span><i /> Answered</span><span><i /> Current</span><span><i /> Flagged</span><span className="legend-progress"><Check size={14} /> {totalAnswered}/{totalQuestions} answered</span></div>
     </footer>
-    <Modal title={blind ? 'Submit blind review?' : 'Submit this session?'} description={`${totalAnswered} of ${rows.length} questions answered.`} open={confirm} onChange={setConfirm}>
+    <Modal title={blind ? 'Submit blind review?' : 'Submit this session?'} description={`${totalAnswered} of ${totalQuestions} questions answered.`} open={confirm} onChange={setConfirm}>
       <div className="dialog-actions"><Button variant="outline" onClick={() => setConfirm(false)}>Keep working</Button><Button onClick={submit}>Submit <ArrowRight size={16} /></Button></div>
     </Modal>
   </div>

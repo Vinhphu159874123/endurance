@@ -33,6 +33,25 @@ export function Modal({ title, description, open, onChange, children }: {
   </Dialog.Root>
 }
 
+export function ConfirmDelete({ title, description, action = 'Delete', onConfirm, close }: {
+  title: string; description: string; action?: string; onConfirm: () => Promise<void>; close: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return <Modal open onChange={open => { if (!open && !busy) close() }} title={title} description={description}>
+    {error && <Notice>{error}</Notice>}
+    <div className="dialog-actions">
+      <Button variant="outline" disabled={busy} onClick={close}>Cancel</Button>
+      <Button variant="danger" disabled={busy} onClick={async () => {
+        setBusy(true)
+        setError('')
+        try { await onConfirm(); close() }
+        catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not delete this. Try again.'); setBusy(false) }
+      }}>{busy ? 'Deleting…' : action}</Button>
+    </div>
+  </Modal>
+}
+
 export function Notice({ children }: { children: ReactNode }) {
   return <div className="notice" role="status"><CircleAlert size={17} /> <span>{children}</span></div>
 }

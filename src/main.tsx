@@ -11,7 +11,7 @@ import type { PracticeTest } from './model'
 import { Library, SessionPlan, type Plan } from './library'
 import { Result, ReviewCenter, VocabularyBank } from './review'
 import { Workspace } from './workspace'
-import { loadCloudTests, queueSync, supabase, switchOwner, updatePrefs, useStudy } from './persistence'
+import { authLinkError, copyGuestProgress, countGuestRecords, loadAnswerSheets, loadCloudTests, openedRecoveryLink, queueSync, supabase, switchOwner, updatePrefs, useStudy } from './persistence'
 import { Button, Modal, Notice, PageHeading } from './ui'
 
 const navigation = [
@@ -31,7 +31,9 @@ function App() {
   const { owner, ready, prefs, status, tests, attempts } = useStudy()
   const [route, setRoute] = useState(routeFromHash)
   const [plan, setPlan] = useState<Plan>()
-  const [account, setAccount] = useState(false)
+  const [account, setAccount] = useState(Boolean(authLinkError))
+  const [linkError, setLinkError] = useState(authLinkError)
+  const [recovering, setRecovering] = useState(openedRecoveryLink)
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(!supabase)
   const [storageError, setStorageError] = useState('')
@@ -47,11 +49,12 @@ function App() {
   useEffect(() => {
     const routeChanged = () => { setRoute(routeFromHash()); window.scrollTo(0, 0) }
     const sync = () => queueSync(0)
-    const reconnect = () => { sync(); void loadCloudTests().catch(() => {}) }
+    const reconnect = () => { sync(); void loadCloudTests().catch(() => {}); void loadAnswerSheets().catch(() => {}) }
     window.addEventListener('hashchange', routeChanged)
     window.addEventListener('online', reconnect)
     window.addEventListener('focus', sync)
-    const sub = supabase?.auth.onAuthStateChange((_, updated) => {
+    const sub = supabase?.auth.onAuthStateChange((event, updated) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true)
       setSession(updated)
       setAuthReady(true)
     })
@@ -101,29 +104,79 @@ function App() {
         : active && test ? <Workspace key={`${owner}/${page}/${attempt.id}`} test={test} attempt={attempt} blind={page === 'blind'} />
           : page === 'dashboard' ? <Dashboard onStart={start} showSignIn={Boolean(supabase && !session)} />
             : page === 'analytics' ? <Dashboard key="analytics" onStart={start} verbose />
-              : page === 'library' || page === 'exam' || page === 'learning' ? <Library key={`${page}/${id ?? ''}`} section={page === 'library' ? id : undefined} mode={page === 'exam' ? 'Exam' : page === 'learning' ? 'Learning' : undefined} onPlan={setPlan} />
-                : page === 'review' ? <ReviewCenter onPlan={setPlan} />
+              : page === 'library' || page === 'exam' || page === 'learning' ? <Library key={`${page}/${id ?? ''}`} section={page === 'library' ? id : undefined} mode={page === 'exam' ? 'Exam' : page === 'learning' ? 'Learning' : undefined} onPlan={setPlan} isAdmin={membership.access?.is_admin} />
+                : page === 'review' ? <ReviewCenter key={id} onPlan={setPlan} initialView={id} />
                   : page === 'vocabulary' ? <VocabularyBank />
-                    : page === 'settings' ? <Settings session={session} onAccount={() => setAccount(true)} />
+                    : page === 'settings' ? <Settings key={owner} session={session} onAccount={() => setAccount(true)} />
                       : page === 'approvals' && membership.access?.is_admin ? <MemberApprovals />
                       : attempt && test && attempt.submitted ? <Result test={test} attempt={attempt} onPlan={setPlan} />
                         : <><PageHeading title="Session unavailable" subtitle="Open the test library or sign in to the account that owns this session." /><Button asChild><a href="#library">Test library</a></Button></>}
     </main>
     {plan && !blocked && <SessionPlan key={`${plan.test.id}/${plan.mode}`} plan={plan} close={() => setPlan(undefined)} />}
-    {(account || accountRoute) && authReady && !blocked && <Account key={routePage} session={session} initiallyCreating={routePage === 'signup'} close={() => {
+    {recovering && session && <Modal title="Choose a new password" description={session.user.email ?? ''} open onChange={open => { if (!open) setRecovering(false) }}>
+      <PasswordForm done={() => setRecovering(false)} />
+    </Modal>}
+    {(account || accountRoute) && authReady && !blocked && !(recovering && session) && <Account key={routePage} session={session} initiallyCreating={routePage === 'signup'} linkError={linkError} close={() => {
       setAccount(false)
+      if (linkError) { setLinkError(''); location.hash = 'dashboard' }
       if (accountRoute) location.hash = backToLibrary ? `library/${id ?? ''}` : 'dashboard'
     }} />}
   </>
 }
 type AttemptMode = Plan['mode']
 
-function Account({ session, initiallyCreating, close }: { session: Session | null; initiallyCreating: boolean; close: () => void }) {
+function PasswordForm({ done }: { done?: () => void }) {
+  const [password, setPassword] = useState('')
+  const [repeated, setRepeated] = useState('')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  return <form className="field-stack" onSubmit={async event => {
+    event.preventDefault()
+    if (!supabase) return
+    if (password !== repeated) { setMessage('The passwords don’t match.'); return }
+    setBusy(true)
+    setMessage('')
+    try {
+      const { error } = await supabase.auth.updateUser({ password })
+      if (error) throw error
+      setPassword('')
+      setRepeated('')
+      setMessage('Password changed.')
+      done?.()
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not change the password. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }}>
+    <label>New password<input type="password" required minLength={8} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /></label>
+    <label>Repeat new password<input type="password" required minLength={8} autoComplete="new-password" value={repeated} onChange={e => setRepeated(e.target.value)} /></label>
+    <Button type="submit" className="self-start" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</Button>
+    {message && <p role="status">{message}</p>}
+  </form>
+}
+
+function Account({ session, initiallyCreating, linkError, close }: { session: Session | null; initiallyCreating: boolean; linkError: string; close: () => void }) {
   const [create, setCreate] = useState(initiallyCreating)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(linkError)
   const [busy, setBusy] = useState(false)
+  async function resetPassword() {
+    if (!supabase) return
+    if (!email.trim()) { setMessage('Enter your email first, then select Forgot password.'); return }
+    setBusy(true)
+    setMessage('')
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: new URL(location.pathname, location.origin).href })
+      if (error) throw error
+      setMessage('If this account exists, a reset link is on its way. Open it on this device.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not send the reset link. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
   async function authenticate(event: FormEvent) {
     event.preventDefault()
     if (!supabase) return
@@ -153,6 +206,7 @@ function Account({ session, initiallyCreating, close }: { session: Session | nul
     }}><LogOut size={16} /> Sign out</Button></div> : supabase ? <form className="field-stack" onSubmit={authenticate}>
       <label>Email<input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
       <label>Password<input type="password" required minLength={create ? 8 : 1} autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} /></label>
+      {!create && <button type="button" className="inline-link self-start" disabled={busy} onClick={() => void resetPassword()}>Forgot password?</button>}
       <div className="dialog-actions"><Button variant="quiet" type="button" onClick={() => { setCreate(!create); setMessage('') }}>{create ? 'Use existing account' : 'Create account'}</Button><Button type="submit" disabled={busy}>{busy ? 'Connecting…' : create ? 'Sign up' : 'Sign in'}</Button></div>
     </form> : <Notice>Cloud login needs a connected Supabase project. You can study with local progress in the guest workspace.</Notice>}
     {message && <Notice>{message}</Notice>}
@@ -163,6 +217,18 @@ function Settings({ session, onAccount }: { session: Session | null; onAccount: 
   const prefs = useStudy(state => state.prefs)
   const [intervals, setIntervals] = useState(prefs.intervals.join(', '))
   const [status, setStatus] = useState('')
+  const [guestCount, setGuestCount] = useState(0)
+  const [copyStatus, setCopyStatus] = useState('')
+  useEffect(() => { void countGuestRecords().then(setGuestCount).catch(() => {}) }, [])
+  async function copyGuest() {
+    try {
+      await copyGuestProgress()
+      setCopyStatus(`${guestCount} guest ${guestCount === 1 ? 'record' : 'records'} copied to your account.`)
+      setGuestCount(0)
+    } catch {
+      setCopyStatus('Could not copy the guest progress. Try again.')
+    }
+  }
   return <>
     <PageHeading title="Settings" subtitle="Manage your account, reading layout, and study schedule." />
     <div className="settings-grid">
@@ -175,7 +241,9 @@ function Settings({ session, onAccount }: { session: Session | null; onAccount: 
         </div>
       </section>
       <section className="panel detail-panel">
-        <h2>Review schedule</h2>
+        <h2>Study goal</h2>
+        <div className="field-stack"><label>Target band<select value={prefs.target} onChange={e => void updatePrefs({ target: Number(e.target.value) })}>{[5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map(value => <option key={value} value={value}>{value.toFixed(1)}</option>)}</select></label></div>
+        <h2 className="settings-subheading">Review schedule</h2>
         <form className="field-stack" onSubmit={e => {
           e.preventDefault()
           const days = intervals.split(',').map(value => Number(value.trim()))
@@ -191,6 +259,13 @@ function Settings({ session, onAccount }: { session: Session | null; onAccount: 
         <h2>Account</h2>
         <p>{session?.user.email ?? 'Guest progress is saved in this browser.'}</p>
         <Button variant="outline" onClick={onAccount}>{session ? 'Manage account' : 'Sign in'}</Button>
+        {guestCount > 0 && <div className="settings-block">
+          <h3>Guest progress on this device</h3>
+          <p>{guestCount} {guestCount === 1 ? 'session or word' : 'sessions and words'} saved before signing in. Copy them only if they’re yours.</p>
+          <Button variant="outline" onClick={() => void copyGuest()}>Copy to my account</Button>
+        </div>}
+        {copyStatus && <p role="status">{copyStatus}</p>}
+        {session && <details className="settings-block"><summary>Change password</summary><PasswordForm /></details>}
       </section>
     </div>
   </>

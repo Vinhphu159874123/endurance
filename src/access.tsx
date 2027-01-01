@@ -26,7 +26,9 @@ export function useAccess(userId?: string) {
       localStorage.setItem(cache, JSON.stringify(access))
       setData({ userId, access })
     } catch (error) {
-      setData({ userId, error: error instanceof Error ? error.message : 'Could not check your account status.' })
+      // Keep an approved session open through a dropped request. The database still checks every read and write.
+      const saved = localStorage.getItem(cache)
+      setData({ userId, access: saved ? JSON.parse(saved) : undefined, error: error instanceof Error ? error.message : 'Could not check your account status.' })
     }
   }, [userId])
   useEffect(() => {
